@@ -157,12 +157,12 @@ interface ManagedInstance {
   // prompt), not every repaint of the spinner. Absent until the first activity.
   lastActivityAt?: number;
   // The first message of `firstMessageSession`, as one line (refreshFirstMessage);
-  // absent there when that session had none yet. `firstMessageSession` absent: never
-  // read, or forgotten (another session, a rename). `firstMessageFailedAt`: the last
-  // read couldn't read the session, and when.
+  // absent there when that session had none yet or couldn't be read.
+  // `firstMessageSession` absent: never read, or forgotten (another session, a
+  // rename). `firstMessageReadAt`: when the last read that found none ran.
   firstMessage?: string;
   firstMessageSession?: string;
-  firstMessageFailedAt?: number;
+  firstMessageReadAt?: number;
   // The session whose turn last ended, when the backend says (OpenCode). Its terminal
   // can be showing another of the contact's sessions by then.
   endedSession?: string;
@@ -264,10 +264,11 @@ const CONTEXT_REREAD_MS = [1000, 5000];
 // included.
 const FIRST_MESSAGE_MAX_CHARS = 120;
 
-// After a first-message read that couldn't read the session, how long until a listing
-// tries again. A read that found no message yet is tried again on the contact's next
-// activity instead, which is when one can appear.
-const FIRST_MESSAGE_RETRY_MS = 60_000;
+// While a session has no first message (none yet, or it couldn't be read), how long
+// until a listing reads it again. The contact's activity and a turn starting read it
+// at once; this catches a prompt recorded with no activity after it (sent, then
+// stopped with Esc before the turn could end) and a read that failed.
+const FIRST_MESSAGE_RETRY_MS = 30_000;
 
 // Whether a contact's name is still its folder's (epic projects, Story B2): no alias,
 // or the folder's own name given as one. "shop 2", a duplicate's, is a name of its own.
@@ -1671,19 +1672,19 @@ export class ProcessManager {
 
   // The first message of the session the contact shows (epic projects, Story B2), for
   // a contact still named after its folder; nothing is read for one the builder
-  // renamed, nor while its terminal shows no session. Read once per session, and
-  // again only on `again` (an activity: the first prompt may just have landed) while
-  // none was found, or once FIRST_MESSAGE_RETRY_MS has passed since a read that
-  // couldn't read the session. Never throws.
+  // renamed, nor while its terminal shows no session. Once found it is kept for the
+  // session. Until then it is read again on `again` (an activity: the first prompt
+  // may just have landed), and by a listing once FIRST_MESSAGE_RETRY_MS has passed
+  // since the last read. A session that can't be read counts as one with none yet.
+  // Never throws.
   private refreshFirstMessage(instance: ManagedInstance, again = false) {
     if (!namedAfterFolder(instance) || instance.homeShown) return;
     const sessionId = this.readableSessionId(instance);
     if (!sessionId) return;
     if (instance.firstMessageSession === sessionId) {
       if (instance.firstMessage !== undefined) return;
-      const failedAt = instance.firstMessageFailedAt;
-      const due = failedAt !== undefined && Date.now() - failedAt >= FIRST_MESSAGE_RETRY_MS;
-      if (!again && !due) return;
+      const readAt = instance.firstMessageReadAt ?? 0;
+      if (!again && Date.now() - readAt < FIRST_MESSAGE_RETRY_MS) return;
     } else {
       this.forgetFirstMessage(instance);
       instance.firstMessageSession = sessionId;
@@ -1695,18 +1696,14 @@ export class ProcessManager {
       // Backends are documented to return null rather than throw.
       text = null;
     }
-    if (text === null) {
-      instance.firstMessageFailedAt = Date.now();
-      return;
-    }
-    instance.firstMessageFailedAt = undefined;
-    instance.firstMessage = firstMessageLine(text) || undefined;
+    instance.firstMessage = text ? firstMessageLine(text) || undefined : undefined;
+    instance.firstMessageReadAt = Date.now();
   }
 
   private forgetFirstMessage(instance: ManagedInstance) {
     instance.firstMessage = undefined;
     instance.firstMessageSession = undefined;
-    instance.firstMessageFailedAt = undefined;
+    instance.firstMessageReadAt = undefined;
   }
 
   // A contact's new record (start, restart) keeps what was read for the session it
@@ -1717,7 +1714,7 @@ export class ProcessManager {
     if (session && from.firstMessageSession === session) {
       to.firstMessage = from.firstMessage;
       to.firstMessageSession = from.firstMessageSession;
-      to.firstMessageFailedAt = from.firstMessageFailedAt;
+      to.firstMessageReadAt = from.firstMessageReadAt;
     }
     this.refreshFirstMessage(to);
   }

@@ -628,8 +628,11 @@ export function readClaudeFirstMessage(
     // At least a byte, so the doubling below moves.
     let length = Math.min(size, Math.max(1, window.startBytes), window.maxBytes);
     for (;;) {
-      let chunk = readRangeSync(fd, parsedTo, length - parsedTo);
-      const whole = parsedTo + chunk.length >= size;
+      const wanted = length - parsedTo;
+      let chunk = readRangeSync(fd, parsedTo, wanted);
+      // A read short of what was asked is the file's end, wherever the stat put it: a
+      // file cut shorter since then would otherwise be asked for the same bytes forever.
+      const whole = chunk.length < wanted || parsedTo + chunk.length >= size;
       if (!whole) chunk = chunk.subarray(0, chunk.lastIndexOf(0x0a) + 1);
       for (const row of jsonlRows(chunk, false)) rows.push(row);
       parsedTo += chunk.length;

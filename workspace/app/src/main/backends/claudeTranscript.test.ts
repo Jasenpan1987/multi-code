@@ -712,6 +712,33 @@ describe("readClaudeFirstMessage", () => {
     });
   });
 
+  it("stops at the file's end when the file got shorter than its stat said", () => {
+    const s = cliSession();
+    s.command("clear", "clear");
+    s.system("clear-out", "local_command", "<local-command-stdout></local-command-stdout>");
+    // Cut since the stat, mid-row: the typed row never got there whole.
+    const cut = `${jsonl(s.rows)}${JSON.stringify(typed("Add a login endpoint")).slice(0, 30)}`;
+    withFile(cut, (file) => {
+      const realReadSync = fs.readSync;
+      let calls = 0;
+      // A guard, so an endless loop fails the test (the reader's catch gives null)
+      // instead of hanging it.
+      const reads = vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+        if (++calls > 50) throw new Error("read the same bytes again and again");
+        return realReadSync(...args);
+      }) as typeof fs.readSync);
+      const stat = vi.spyOn(fs, "fstatSync").mockReturnValue({ size: 10 << 20 } as fs.Stats);
+      try {
+        expect(readClaudeFirstMessage(file, { startBytes: 64, maxBytes: 32 << 20 })).toBe("");
+        expect(readClaudeFirstMessage(file)).toBe("");
+        expect(calls).toBeLessThan(10);
+      } finally {
+        reads.mockRestore();
+        stat.mockRestore();
+      }
+    });
+  });
+
   it("is null for a file that can't be read", () => {
     expect(readClaudeFirstMessage(path.join(os.tmpdir(), "multicode-no-such-dir", "x.jsonl"))).toBeNull();
   });

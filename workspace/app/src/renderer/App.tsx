@@ -179,8 +179,10 @@ export function App() {
   // changed) and a slow interval as a backstop for anything that ends without
   // firing an activity event.
   //
-  // Only the usage field is merged in — the rest of each instance is owned by the
-  // event handlers below, and replacing whole objects here would race with them.
+  // Only the fields main reads on a listing are merged in: the usage figure, and the
+  // first message a row named after its folder shows (epic projects), which comes in
+  // on the same triggers plus a turn starting. The rest of each instance is owned by
+  // the event handlers below, and replacing whole objects here would race with them.
   const refreshContextUsage = useCallback(() => {
     void window.electronAPI.listInstances().then((fresh) => {
       const byId = new Map(fresh.map((i) => [i.id, i]));
@@ -190,12 +192,13 @@ export function App() {
           if (!next) return inst;
           if (
             next.contextUsage?.inputTokens === inst.contextUsage?.inputTokens &&
-            next.contextUsage?.updatedAt === inst.contextUsage?.updatedAt
+            next.contextUsage?.updatedAt === inst.contextUsage?.updatedAt &&
+            next.firstMessage === inst.firstMessage
           ) {
             // Same object back so the list doesn't re-render on every poll.
             return inst;
           }
-          return { ...inst, contextUsage: next.contextUsage };
+          return { ...inst, contextUsage: next.contextUsage, firstMessage: next.firstMessage };
         })
       );
     });
@@ -378,7 +381,8 @@ export function App() {
   }, []);
 
   // An instance that started or stopped working on a turn: its avatar moves. A turn
-  // starting also ends any wait to show the last one's conclusion.
+  // starting also ends any wait to show the last one's conclusion, and is when a new
+  // session's first message is in (main read it just before), so the list is asked.
   useEffect(() => {
     return window.electronAPI.onInstanceWorking((id, working) => {
       if (working) cancelReplyJump(id);
@@ -387,8 +391,9 @@ export function App() {
           inst.id === id ? { ...inst, working: working || undefined } : inst
         )
       );
+      if (working) refreshContextUsage();
     });
-  }, []);
+  }, [refreshContextUsage]);
 
   // An instance whose alerts stopped (or started) working, and why.
   useEffect(() => {

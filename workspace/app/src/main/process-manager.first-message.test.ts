@@ -183,12 +183,13 @@ describe("when it is read", () => {
     expect(state.reads).toEqual(["s-a"]);
   });
 
-  it("with none yet, again on the contact's activity and not on listing", () => {
+  it("with none yet, again on the contact's activity at once", () => {
     manager({ ...SHOP });
     pm.startInstance("a");
     expect(firstMessageOf()).toBeUndefined();
 
-    // Typed and recorded, but nothing has happened yet that would say so.
+    // Typed and recorded, but nothing has happened yet that would say so, and a
+    // listing this soon doesn't look again.
     state.messages.set("s-a", "Add a login endpoint");
     pm.listInstances();
     expect(state.reads).toEqual(["s-a"]);
@@ -204,6 +205,35 @@ describe("when it is read", () => {
     state.attention?.context.onWorking(true);
     pm.listInstances();
     expect(state.reads).toHaveLength(2);
+  });
+
+  it("with none yet, again by a listing every 30 s: a prompt no activity followed", () => {
+    manager({ ...SHOP });
+    pm.startInstance("a");
+    // Sent, then stopped with Esc before the turn could end: no activity says so.
+    state.messages.set("s-a", "Add a login endpoint");
+    vi.advanceTimersByTime(29_999);
+    expect(firstMessageOf()).toBeUndefined();
+    expect(state.reads).toEqual(["s-a"]);
+
+    vi.advanceTimersByTime(1);
+    expect(firstMessageOf()).toBe("Add a login endpoint");
+    expect(state.reads).toEqual(["s-a", "s-a"]);
+
+    // Found, a listing never reads it again.
+    vi.advanceTimersByTime(60_000);
+    pm.listInstances();
+    expect(state.reads).toHaveLength(2);
+  });
+
+  it("with none yet, at most once per 30 s by listings however many there are", () => {
+    manager({ ...SHOP });
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(10_000);
+      pm.listInstances();
+    }
+    // At 0, 30 s and 60 s.
+    expect(state.reads).toEqual(["s-a", "s-a", "s-a"]);
   });
 
   it("when a turn starts", () => {
@@ -264,16 +294,16 @@ describe("when it is read", () => {
 });
 
 describe("a session that can't be read", () => {
-  it("has none, and is tried again by a listing a minute later", () => {
+  it("has none, and is tried again by a listing 30 s later", () => {
     state.messages.set("s-a", null);
     manager({ ...SHOP });
     expect(firstMessageOf()).toBeUndefined();
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(29_999);
     pm.listInstances();
     expect(state.reads).toEqual(["s-a"]);
 
     state.messages.set("s-a", "Readable now");
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(1);
     expect(firstMessageOf()).toBe("Readable now");
     expect(state.reads).toEqual(["s-a", "s-a"]);
   });
