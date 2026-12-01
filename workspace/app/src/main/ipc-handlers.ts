@@ -29,6 +29,7 @@ import {
   setSpeechServer,
 } from "./settings-store";
 import type { SavedSecretarySettings, ThemeName } from "./settings-store";
+import { loadSidebarFold, setSidebarFold } from "./settings-store";
 import { testServer } from "./secretary/speech";
 import { secretary, switchMode } from "./secretary";
 import { copyIntoFolder, describePath, displayPath, dropStillWaiting } from "./file-drop";
@@ -177,6 +178,22 @@ export function registerIpcHandlers() {
       return processManager.moveInstance(dragId, targetId, !!placeBefore);
     }
   );
+
+  // Projects (epic projects). A project drag takes the move, not the resulting
+  // order, for the same reason as move-contact. The folds are the renderer's to
+  // decide; main keeps them in settings.json, and set-sidebar-fold resolves to what
+  // was saved.
+  ipcMain.handle(
+    "move-project",
+    (_event, dragCwd: unknown, targetCwd: unknown, placeBefore: unknown) => {
+      if (typeof dragCwd !== "string" || typeof targetCwd !== "string") {
+        return processManager.listInstances();
+      }
+      return processManager.moveProject(dragCwd, targetCwd, !!placeBefore);
+    }
+  );
+  ipcMain.handle("get-sidebar-fold", () => loadSidebarFold());
+  ipcMain.handle("set-sidebar-fold", (_event, fold: unknown) => setSidebarFold(fold));
 
   ipcMain.handle("start-instance", (_event, id: string) => {
     return processManager.startInstance(id);

@@ -1,6 +1,6 @@
 // Duplicate's choices (docs/specs/duplicate-options/prd.md): a fork of the contact's
 // own session, a fresh session, or a fresh session with the other tool. Each makes
-// one new contact at the top; the source is left alone.
+// one new contact at the top of its project; the source is left alone.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionStart } from "./backends";
@@ -148,7 +148,7 @@ describe("canFork", () => {
 });
 
 describe("forkInstance", () => {
-  it("starts a copy of a stopped contact's session as a new contact at the top", async () => {
+  it("starts a copy of a stopped contact's session as a new contact at the top of its project", async () => {
     state.saved = [{ ...BILLING }, { id: "z", cwd: "/p/z", backend: "claude" }];
     state.conversations.add("claude:s-a");
     const pm = new ProcessManager();

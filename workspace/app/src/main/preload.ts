@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
   loadContacts: () => ipcRenderer.invoke("load-contacts"),
   moveContact: (dragId: string, targetId: string, placeBefore: boolean) =>
     ipcRenderer.invoke("move-contact", dragId, targetId, placeBefore),
+  // Projects (epic projects). `fold` is a FoldState, validated in main.
+  moveProject: (dragCwd: string, targetCwd: string, placeBefore: boolean) =>
+    ipcRenderer.invoke("move-project", dragCwd, targetCwd, placeBefore),
+  getSidebarFold: () => ipcRenderer.invoke("get-sidebar-fold"),
+  setSidebarFold: (fold: unknown) => ipcRenderer.invoke("set-sidebar-fold", fold),
   hasRunningInstanceAt: (cwd: string, backend?: string) =>
     ipcRenderer.invoke("has-running-instance-at", cwd, backend),
   setAlias: (id: string, alias: string) =>

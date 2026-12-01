@@ -3,6 +3,8 @@ import path from "path";
 import { app } from "electron";
 
 import type { SecretarySettings, SpeechKeyChange } from "../shared/types";
+import { EMPTY_FOLD } from "../shared/projectGroups";
+import type { FoldState } from "../shared/projectGroups";
 import { normalizeServerUrl, serverOrigin } from "./secretary/speech";
 import type { SpeechServer } from "./secretary/speech";
 
@@ -22,6 +24,8 @@ export interface Settings {
   // absolute folder, which may be outside the project. Kept here, never in the
   // project. Two contacts on one project share their entry.
   dropFolders: Record<string, string>;
+  // The sidebar's folds (epic projects); see "Sidebar folds" below.
+  sidebarFold: FoldState;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +34,7 @@ const DEFAULT_SETTINGS: Settings = {
   secretaryMode: false,
   speechServerUrl: "",
   dropFolders: {},
+  sidebarFold: EMPTY_FOLD,
 };
 
 const SETTINGS_PATH = path.join(app.getPath("userData"), "settings.json");
@@ -70,6 +75,7 @@ export function loadSettings(): Settings {
         speechServerUrl:
           typeof data?.speechServerUrl === "string" ? data.speechServerUrl : "",
         dropFolders: dropFoldersOf(data?.dropFolders),
+        sidebarFold: foldStateOf(data?.sidebarFold) ?? EMPTY_FOLD,
       };
     }
   } catch {
@@ -111,6 +117,46 @@ export function setDropFolder(projectDir: string, folder: string): void {
     ...current,
     dropFolders: { ...current.dropFolders, [projectDir]: folder },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar folds (epic projects)
+// ---------------------------------------------------------------------------
+
+// What the builder folded and opened in the grouped sidebar, kept across restarts.
+// Main only keeps it: the renderer decides what folds and sends the whole state.
+// A project removed while folded stays listed; it costs one path, and folding is
+// by folder, so the same folder used again comes back as the builder left it.
+
+// The fold state in `value`, or null when it isn't an object at all. Inside one,
+// a list that isn't an array is empty, entries that aren't non-empty strings are
+// dropped and repeats kept once; only a real true opens "Stopped projects".
+function foldStateOf(value: unknown): FoldState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const fold = value as Record<string, unknown>;
+  const folders = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((v): v is string => typeof v === "string" && v !== ""))]
+      : [];
+  return {
+    folded: folders(fold.folded),
+    stoppedShown: folders(fold.stoppedShown),
+    stoppedProjectsOpen: fold.stoppedProjectsOpen === true,
+  };
+}
+
+export function loadSidebarFold(): FoldState {
+  return loadSettings().sidebarFold;
+}
+
+// Replaces the whole fold state and returns what was saved, merged into the file so
+// every other setting stays as it was. Throws on something that isn't a fold state
+// at all, saving nothing, rather than wiping the builder's folds.
+export function setSidebarFold(fold: unknown): FoldState {
+  const next = foldStateOf(fold);
+  if (!next) throw new TypeError("fold state must be an object");
+  saveSettings({ ...loadSettings(), sidebarFold: next });
+  return next;
 }
 
 // ---------------------------------------------------------------------------

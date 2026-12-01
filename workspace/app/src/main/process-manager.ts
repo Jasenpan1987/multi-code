@@ -25,6 +25,7 @@ import { remoteServer } from "./remote/ws-server";
 import type { ContextUsage, SessionNote } from "../shared/types";
 import { NOTE_MAX_LENGTH } from "../shared/types";
 import { moveInOrder } from "../shared/reorder";
+import { moveProjectInOrder, newContactIndex } from "../shared/projectGroups";
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
@@ -742,9 +743,6 @@ export class ProcessManager {
   // with its own, silently reshuffling rows nobody dragged. A move is applied against
   // the order that is actually stored, so the worst a stale renderer can do is land
   // one row next to the wrong neighbour.
-  //
-  // The Map's insertion order is what listInstances and persist both walk, so applying
-  // the move means rebuilding it.
   moveInstance(
     dragId: string,
     targetId: string,
@@ -754,7 +752,34 @@ export class ProcessManager {
     const next = moveInOrder(current, dragId, targetId, placeBefore);
     // Same array back means nothing moved — no write, no broadcast.
     if (next === current) return this.listInstances();
+    return this.applyOrder(next);
+  }
 
+  // Apply one project drag (epic projects): every contact of `dragCwd`, in their own
+  // order, right before or after `targetCwd`'s project. Takes the move rather than
+  // the order, for the reason given at moveInstance. A folder no contact has moves
+  // nothing: moveProjectInOrder hands the same array back, as it does for a drop in
+  // place.
+  moveProject(
+    dragCwd: string,
+    targetCwd: string,
+    placeBefore: boolean
+  ): InstanceInfo[] {
+    const current = [...this.instances.keys()];
+    const next = moveProjectInOrder(
+      current,
+      (id) => this.instances.get(id)?.cwd,
+      dragCwd,
+      targetCwd,
+      placeBefore
+    );
+    if (next === current) return this.listInstances();
+    return this.applyOrder(next);
+  }
+
+  // The Map's insertion order is what listInstances and persist both walk, so a new
+  // order means rebuilding it, then saving and telling the phone once.
+  private applyOrder(next: string[]): InstanceInfo[] {
     const rebuilt = new Map<string, ManagedInstance>();
     for (const id of next) {
       const instance = this.instances.get(id);
@@ -793,22 +818,31 @@ export class ProcessManager {
       backend,
       this.sessionStartFor(id, cwd, backend)
     );
-    this.addFirst(instance);
+    this.addAtTopOfProject(instance);
     this.persist();
     remoteServer.broadcastInstances();
     return this.toInfo(instance);
   }
 
-  // A new contact goes to the top of the stored order, where the builder looks
-  // first (asked for on 2026-11-10). Duplicates too. The Map's insertion order is
-  // the stored order, so this rebuilds it.
-  private addFirst(instance: ManagedInstance) {
-    this.instances = new Map([[instance.id, instance], ...this.instances]);
+  // A new contact goes to the top of its project, or to the top of the list for a
+  // folder no contact has yet, where the builder looks first (epic projects, Story
+  // B4; before grouping it was always the top, asked for on 2026-11-10). Duplicates
+  // and forks too. The Map's insertion order is the stored order, so this rebuilds it.
+  private addAtTopOfProject(instance: ManagedInstance) {
+    const entries = [...this.instances];
+    const at = newContactIndex(
+      entries.map(([id]) => id),
+      (id) => this.instances.get(id)?.cwd,
+      instance.cwd
+    );
+    entries.splice(at, 0, [instance.id, instance]);
+    this.instances = new Map(entries);
   }
 
   // A second contact on the same project, running a fresh session of its own, at
-  // the top like any new contact. Nothing of the original's conversation comes
-  // along. On the source's backend, or the other one (duplicate-options Story 4).
+  // the top of the project like any new contact. Nothing of the original's
+  // conversation comes along. On the source's backend, or the other one
+  // (duplicate-options Story 4).
   duplicateInstance(sourceId: string, backend?: BackendName): InstanceInfo | null {
     const source = this.instances.get(sourceId);
     if (!source) return null;
@@ -890,7 +924,7 @@ export class ProcessManager {
   }
 
   private addSpawned(instance: ManagedInstance): InstanceInfo {
-    this.addFirst(instance);
+    this.addAtTopOfProject(instance);
     this.persist();
     remoteServer.broadcastInstances();
     return this.toInfo(instance);

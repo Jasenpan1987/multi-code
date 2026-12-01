@@ -15,6 +15,7 @@ import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
 import { aliveFirst } from "../shared/reorder";
+import { newContactIndex } from "../shared/projectGroups";
 import {
   applyBriefUpdate,
   isReadableBrief,
@@ -63,6 +64,15 @@ import type {
 } from "../shared/types";
 
 const DEFAULT_EXPANDED_SECTION = "git";
+
+// A new contact (+ New, Duplicate, Fork) put where main stores it: the top of its
+// project, or the top of the list for a folder with none. `instances` is the stored
+// order, so the two stay in step without asking main for the whole list.
+function withNewContact(list: Instance[], added: Instance): Instance[] {
+  const cwdOf = new Map(list.map((i) => [i.id, i.cwd]));
+  const at = newContactIndex(list.map((i) => i.id), (id) => cwdOf.get(id), added.cwd);
+  return [...list.slice(0, at), added, ...list.slice(at)];
+}
 
 export function App() {
   const [instances, setInstances] = useState<Instance[]>([]);
@@ -521,8 +531,7 @@ export function App() {
         alias,
         backend
       );
-      // First, as the main process stores it.
-      setInstances((prev) => [instance, ...prev]);
+      setInstances((prev) => withNewContact(prev, instance));
       setSelectedId(instance.id);
       setDialogOpen(false);
       playCoughSound();
@@ -564,7 +573,7 @@ export function App() {
     }
   }, []);
 
-  // First and shown, like a contact just made with + New.
+  // At the top of its project and shown, like a contact just made with + New.
   // Duplicate's choice (epic duplicate-options). The dialog's Enter would repeat
   // into the new contact's terminal once it has the focus, so held keys are
   // swallowed first.
@@ -585,7 +594,7 @@ export function App() {
               choice === "other" && source ? otherBackend(source.backend) : undefined
             );
       if (!instance) return;
-      setInstances((prev) => [instance, ...prev]);
+      setInstances((prev) => withNewContact(prev, instance));
       const stayed =
         selectedIdRef.current === shownBefore &&
         selectionMovesRef.current === movesBefore &&
