@@ -4,6 +4,17 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 ---
 
+## 2026-12-01 — New's Open folder becomes a folder browser; the sidebar groups sessions by project
+
+**Decision:** In the New dialog, Open folder shows a folder browser: one current folder with its path above the list, typing filters that folder, → goes in and ← in an empty box goes up, and a click or Enter on a project (a git repo, or a folder with no folders in it) starts the session at once. It opens in the home folder before the first pick, then in the folder the last pick was in, kept across restarts. Browse… and typed paths stay. The sidebar groups sessions under their project folder, with folding; one-session projects stay one row, a project's stopped sessions fold into one line, and projects with nothing running go under "Stopped projects". Snooze is dropped. No folders from the CLIs' own history.
+
+**Why:** Finding an existing project in the macOS picker takes the builder long and tires the eyes: most company repos share one long name prefix, and one folder holds 80 of them. The builder wants to type the part that differs, and to move through folders as in a file browser, so depth doesn't matter. The single list of 35 sessions from 23 folders reads as a mess; T3 Code's group-by-project sidebar showed the way.
+
+**Source:** builder, 2026-11-28 to 2026-12-01, in session (`docs/timeline/2026-12-01_projects-ideation.md`; mocks in `.omt/probes/t3-ideas/`).
+**Affects:** new epic `docs/specs/projects/`; `renderer/components/NewInstanceDialog.tsx`, `ContactList.tsx`, `contactOrder.ts`, `contactHotkeys.ts`, `main/ipc-handlers.ts`, `settings-store.ts`, `store.ts`.
+
+---
+
 ## 2026-11-22 — View opens any text file, not only Markdown
 
 **Decision:** The View section opens any text file. A `.md` or `.markdown` file is rendered as before; any other text (code, JSON, SQL, logs, a file with no extension) shows as it is, in a monospace block whose long lines scroll. A file with a NUL byte is taken for binary, as git does, and is refused with "Not a text file", as is a folder. The 2 MB cap stays. The Git section's `MD` tag and the clickable paths in the terminal are still for Markdown only. No syntax highlighting. Supersedes "Markdown View renders `.md`/`.markdown` only" (2026-07-09).
