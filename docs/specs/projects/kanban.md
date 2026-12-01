@@ -98,7 +98,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1403: The browser in Open folder mode, and moving through folders
 - **Type:** feature
-- **Status:** in-progress (worktree ../multi-code-t1403)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** A1, A3, A4, A7
 - **Description:** In `NewInstanceDialog.tsx`, Open folder mode replaces the Project
   Directory field with the browser: the Project box (focused on open, placeholder "Filter
@@ -126,7 +126,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1404: Start, Go to it, Start another
 - **Type:** feature
-- **Status:** backlog
+- **Status:** done (2026-12-02, merged into `projects`; review fixes in progress)
 - **Story:** A2, A5, A6
 - **Description:** In the browser: a click or Enter on a project (a git repo, or a folder
   with no folders in it) starts the session there with the chosen Backend and Alias (empty
@@ -206,7 +206,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1407: The grouped sidebar
 - **Type:** feature
-- **Status:** in-progress (worktree ../multi-code-t1407)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B1, B2, B3
 - **Description:** `ContactList.tsx` draws T-1405's groups instead of `aliveFirst`'s single
   list. Project header: chevron, the folder's name; a click folds or unfolds; folded, it
@@ -249,7 +249,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1409: Drag, the `+` button, and the menus
 - **Type:** feature
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1407, branch vs/t-1409)
 - **Story:** B4, B5
 - **Description:** In `ContactList.tsx`: drag a header, or a one-session row, to move the
   project among the projects of its section (`move-project`); drag a session to move it
@@ -270,7 +270,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1410: The keys and jumps across projects
 - **Type:** feature
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1407, branch vs/t-1409)
 - **Story:** B6
 - **Description:** `Cmd+1`…`Cmd+9` and the digits shown while Cmd is held follow the
   visible session rows of T-1405, top to bottom. `Option+Shift+↓/↑` and the "N notes"
@@ -321,3 +321,7 @@ a `+` per project, and the keys working across projects.
   agent: they share ContactList.tsx) and T-1408 (main part) started.
 - 2026-12-02: T-1408 done (GPT review: no read loop on a shrinking transcript, "none yet"
   re-read by a listing; the renderer merges `firstMessage`).
+- 2026-12-02: T-1407 done (compact rows: the 12 running sessions take 598 px, today's list
+  684 px; a drag inside a project keeps the project's place). T-1403 and T-1404 done (stand-in
+  CLI for the start checks); a late GPT review of T-1404 found six real issues, fixes in
+  progress. T-1409 and T-1410 started.
