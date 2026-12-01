@@ -126,7 +126,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1404: Start, Go to it, Start another
 - **Type:** feature
-- **Status:** done (2026-12-02, merged into `projects`; review fixes in progress)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** A2, A5, A6
 - **Description:** In the browser: a click or Enter on a project (a git repo, or a folder
   with no folders in it) starts the session there with the chosen Backend and Alias (empty
@@ -325,3 +325,5 @@ a `+` per project, and the keys working across projects.
   684 px; a drag inside a project keeps the project's place). T-1403 and T-1404 done (stand-in
   CLI for the start checks); a late GPT review of T-1404 found six real issues, fixes in
   progress. T-1409 and T-1410 started.
+- 2026-12-02: T-1404 review fixes merged (held Enter never reaches the CLI; Start another by
+  keyboard; start checks keyed by folder and backend, normalised, tokened).
