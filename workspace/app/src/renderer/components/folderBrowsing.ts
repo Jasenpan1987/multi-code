@@ -338,27 +338,35 @@ export interface BoxKey {
   metaKey: boolean;
   isComposing: boolean;
   keyCode: number;
+  // A held key's repeat.
+  repeat: boolean;
 }
 
 // "none": the key is the browser's but does nothing now (Tab with nothing to go
-// into, so the focus stays in the box; ← or ⌫ at the root).
-export type BoxIntent = "next" | "previous" | "in" | "up" | "enter" | "none";
+// into, so the focus stays in the box; ← or ⌫ at the root; a held Enter).
+// "question" and "question-last": to the "already running" question's first and
+// last button.
+export type BoxIntent = "next" | "previous" | "in" | "up" | "enter" | "question" | "question-last" | "none";
 
 /**
  * What a key in the Project box does; null leaves it to the box. Nothing while an
  * input method is composing: its keys pick and commit its candidates. → goes in
  * only with the caret at the end, and ← and ⌫ go up only in an empty box, so both
- * still edit the text.
+ * still edit the text. Only a fresh Enter picks: a held one would go on to answer
+ * the question it raised, and its repeats then reach whatever has the focus next.
+ * While the question shows (`asking`), Tab and Shift+Tab go to its buttons.
  */
 export function boxIntent(
   k: BoxKey,
   box: { value: string; caretAtEnd: boolean },
   goIn: boolean,
-  up: boolean
+  up: boolean,
+  asking = false
 ): BoxIntent | null {
   // 229: the key an input method took, in browsers that report it without isComposing.
   if (k.isComposing || k.keyCode === 229) return null;
   if (k.metaKey || k.ctrlKey || k.altKey) return null;
+  if (asking && k.key === "Tab") return k.shiftKey ? "question-last" : "question";
   switch (k.key) {
     case "ArrowDown":
       return "next";
@@ -374,8 +382,15 @@ export function boxIntent(
       if (box.value !== "") return null;
       return up ? "up" : "none";
     case "Enter":
-      return "enter";
+      return k.repeat ? "none" : "enter";
     default:
       return null;
   }
+}
+
+// Where Tab (or Shift+Tab, `back`) goes from one of the question's buttons: Go to it,
+// Start another, then the Project box, round and round.
+export function questionTab(from: "go-to" | "another", back: boolean): "box" | "go-to" | "another" {
+  if (from === "go-to") return back ? "box" : "another";
+  return back ? "go-to" : "box";
 }

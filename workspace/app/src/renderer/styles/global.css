@@ -2337,6 +2337,11 @@ button.secretary-bar-title:hover .secretary-bar-name {
   cursor: pointer;
 }
 
+.mini-btn:focus-visible {
+  outline: 2px solid #4a8ac4;
+  outline-offset: 1px;
+}
+
 .mini-btn.primary {
   color: #fff;
   font-weight: bold;

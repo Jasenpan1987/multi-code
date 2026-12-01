@@ -270,6 +270,19 @@ describe("swallowHeldKeyRepeats", () => {
     expect(reached).toEqual(["Enter*"]);
   });
 
+  it("keeps an Enter held on New's Go to it out of the session it shows", () => {
+    // The Enter's own press picked Go to it; the guard starts as the dialog closes.
+    const { reached, send } = behindGuard(swallowHeldKeyRepeats);
+    for (let i = 0; i < 5; i++) {
+      expect(send(key("keydown", "Enter", true)).defaultPrevented).toBe(true);
+    }
+    expect(reached).toEqual([]);
+    send(key("keyup", "Enter"));
+    // Pressed again on purpose: that one is the builder's, for the terminal.
+    send(key("keydown", "Enter"));
+    expect(reached).toEqual(["Enter"]);
+  });
+
   it("goes away when no repeat comes in time: nothing was held", () => {
     const { reached, send } = behindGuard(swallowHeldKeyRepeats);
     vi.advanceTimersByTime(HELD_KEY_WINDOW_MS);
