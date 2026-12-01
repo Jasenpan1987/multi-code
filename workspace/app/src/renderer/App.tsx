@@ -1327,6 +1327,10 @@ export function App() {
         instances={instances}
         onClose={() => setDialogOpen(false)}
         onSubmit={handleNewInstance}
+        onGoTo={(id) => {
+          setDialogOpen(false);
+          handleOpenFromBar(id);
+        }}
       />
 
       {/* No key on purpose: pointing the window at another file re-fetches inside

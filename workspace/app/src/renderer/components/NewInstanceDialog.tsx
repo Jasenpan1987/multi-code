@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   OPENCODE_UPGRADE_COMMAND,
   type BackendAvailability,
@@ -9,7 +9,9 @@ import {
   type TypedFolder,
 } from "../../shared/types";
 import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
+import { backendLabel } from "./duplicateOptions";
 import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
+import { contactsByFolder, pickAction, runningAt } from "./folderBrowsing";
 
 const LAST_BACKEND_KEY = "multicode.lastBackend";
 const LAST_MODE_KEY = "multicode.lastNewMode";
@@ -26,6 +28,13 @@ function readLastBackend(): BackendName {
 
 function readLastMode(): Mode {
   return window.localStorage.getItem(LAST_MODE_KEY) === "clone" ? "clone" : "open";
+}
+
+// Saves where the next New opens. A failure is only logged: it never holds up a start.
+function rememberPick(folder: string) {
+  window.electronAPI.rememberPick(folder).catch((err: unknown) => {
+    console.warn(`[new-instance] could not remember the pick: ${String(err)}`);
+  });
 }
 
 // Whether `path` is a folder, without changing it. checkFolder trims, so a folder
@@ -49,6 +58,8 @@ interface NewInstanceDialogProps {
   instances: Instance[];
   onClose: () => void;
   onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void;
+  // Go to it: show this contact's session (the dialog has closed).
+  onGoTo: (id: string) => void;
 }
 
 export function NewInstanceDialog({
@@ -56,6 +67,7 @@ export function NewInstanceDialog({
   instances,
   onClose,
   onSubmit,
+  onGoTo,
 }: NewInstanceDialogProps) {
   const [mode, setMode] = useState<Mode>("open");
   const browser = useFolderBrowser(open, mode === "open");
@@ -63,6 +75,19 @@ export function NewInstanceDialog({
   const [backend, setBackend] = useState<BackendName>("claude");
   const [error, setError] = useState("");
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
+  // Open folder's "already running here" question (Story A6), and the folder the
+  // builder chose Start another for.
+  const [question, setQuestion] = useState<{
+    path: string;
+    backend: BackendName;
+    contact: Instance;
+  } | null>(null);
+  const [anotherFor, setAnotherFor] = useState<string | null>(null);
+  const byFolder = useMemo(() => contactsByFolder(instances), [instances]);
+  const aliasRef = useRef<HTMLInputElement>(null);
+  // Set to put the cursor in Alias once the start that asked for it is over (Alias
+  // is disabled while busy).
+  const focusAlias = useRef(false);
   // Whether OpenCode can start, while it's selected. A problem is a warning, not a
   // block, as a missing `opencode` always was: it can be installed or upgraded
   // before the contact's next start.
@@ -122,11 +147,28 @@ export function NewInstanceDialog({
   // A refusal is about the folder and backend it was for: moving to another folder
   // or backend clears it. The rows' "● running" tag tells beforehand.
   const openTarget = browser.target;
+  const typed = browser.query;
   useEffect(() => {
     if (mode !== "open") return;
     setShowDuplicateWarning(false);
     setError("");
-  }, [mode, openTarget, backend]);
+  }, [mode, openTarget, backend, typed]);
+
+  // The question and Start another are about one folder and backend: gone once Open
+  // folder points elsewhere. By what it points at, not by its changing: a click on
+  // another row moves the highlight and asks in one go.
+  useEffect(() => {
+    if (question && (question.path !== openTarget || question.backend !== backend)) {
+      setQuestion(null);
+    }
+    if (anotherFor !== null && anotherFor !== openTarget) setAnotherFor(null);
+  }, [question, anotherFor, openTarget, backend]);
+
+  useEffect(() => {
+    if (busy || !focusAlias.current) return;
+    focusAlias.current = false;
+    aliasRef.current?.focus();
+  }, [busy]);
 
   // Where Open folder points now, for a start to drop its checks' answers when the
   // builder has moved to another folder or backend while they ran.
@@ -170,6 +212,8 @@ export function NewInstanceDialog({
 
   const reset = () => {
     setAlias("");
+    setQuestion(null);
+    setAnotherFor(null);
     setUrl("");
     setParent("");
     setFolderName("");
@@ -196,14 +240,28 @@ export function NewInstanceDialog({
     const duplicate = await window.electronAPI.hasRunningInstanceAt(folder, backend);
     if (!stillWanted()) return;
     if (duplicate && !alias.trim()) {
-      if (nextMode === "open") setShowDuplicateWarning(true);
+      if (nextMode === "open") {
+        setShowDuplicateWarning(true);
+        focusAlias.current = true;
+      }
       setError("Alias is required when a duplicate instance exists");
       return;
     }
     window.localStorage.setItem(LAST_BACKEND_KEY, backend);
     window.localStorage.setItem(LAST_MODE_KEY, nextMode);
+    // A session started from the browser is a pick: the next New opens beside it.
+    if (nextMode === "open") rememberPick(folder);
     onSubmit(folder, alias.trim() || undefined, backend);
     reset();
+  };
+
+  // Go to it: the session running in the picked folder, instead of a second one.
+  const goToRunning = () => {
+    if (!question) return;
+    rememberPick(question.path);
+    const id = question.contact.id;
+    reset();
+    onGoTo(id);
   };
 
   const handleBrowseParent = async () => {
@@ -215,11 +273,23 @@ export function NewInstanceDialog({
   };
 
   // Open folder's Create, and Enter or a click on a row that starts (FolderBrowser).
-  // `path` is exact: a row's folder, or a typed path readQuery has trimmed.
-  const startOn = (path: string | null) => exclusive(async () => {
+  // `path` is exact: a row's folder, or a typed path readQuery has trimmed. A
+  // session running there with the chosen backend is asked about first; while the
+  // question shows, a pick of the folder is Go to it. `another`: Start another.
+  const startOn = (path: string | null, another = false) => exclusive(async () => {
     clearMessages();
     if (!path) {
       setError("Please select a project directory");
+      return;
+    }
+    const running = runningAt(byFolder, path, backend);
+    const action = pickAction(path, running, question?.path ?? null, another ? path : anotherFor);
+    if (action === "go-to") {
+      goToRunning();
+      return;
+    }
+    if (action === "ask" && running) {
+      setQuestion({ path, backend, contact: running });
       return;
     }
     const asked = backend;
@@ -368,11 +438,27 @@ export function NewInstanceDialog({
           <>
             <FolderBrowser
               browser={browser}
-              instances={instances}
+              byFolder={byFolder}
               backend={backend}
               busy={busy}
               onStart={(folder) => void startOn(folder)}
               onEdit={() => setError("")}
+              question={
+                question && {
+                  path: question.path,
+                  backendLabel: backendLabel(backend),
+                  name: question.contact.name,
+                }
+              }
+              onGoToRunning={() => {
+                if (!busyRef.current) goToRunning();
+              }}
+              onStartAnother={() => {
+                if (!question) return;
+                setQuestion(null);
+                setAnotherFor(question.path);
+                void startOn(question.path, true);
+              }}
             />
 
             {showDuplicateWarning && (
@@ -483,6 +569,7 @@ export function NewInstanceDialog({
           </label>
           <input
             type="text"
+            ref={aliasRef}
             value={alias}
             disabled={busy}
             onChange={(e) => setAlias(e.target.value)}
@@ -506,7 +593,7 @@ export function NewInstanceDialog({
           {mode === "open" && (
             <span className="dialog-keys">
               <kbd>↑</kbd>
-              <kbd>↓</kbd> choose · <kbd>Enter</kbd> open or start · <kbd>→</kbd> go in ·{" "}
+              <kbd>↓</kbd> choose · <kbd>Enter</kbd> start or open · <kbd>→</kbd> go in ·{" "}
               <kbd>←</kbd> back · <kbd>Esc</kbd> close
             </span>
           )}

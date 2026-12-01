@@ -13,7 +13,9 @@ import {
   moveHighlight,
   nameSegments,
   parentFolder,
+  pickAction,
   rowAction,
+  runningAt,
   typedFolder,
   unlistedTypedFolder,
   type BoxKey,
@@ -254,19 +256,22 @@ describe("moving", () => {
     expect(completePath("  ~/co ", "code")).toBe("~/code/");
   });
 
-  it("goes into a folder with folders, and for now starts on anything else", () => {
+  it("starts on a project or Use this folder, and goes into any other folder", () => {
     const v = viewOf("");
-    const archive = v.rows.find((r) => r.name === "archive");
-    const notes = v.rows.find((r) => r.name === "notes");
-    expect(canGoIn(archive)).toBe(true);
-    expect(canGoIn(notes)).toBe(false);
+    const row = (name: string) => v.rows.find((r) => r.name === name)!;
+    expect(canGoIn(row("archive"))).toBe(true);
+    expect(canGoIn(row("notes"))).toBe(false);
     expect(canGoIn(v.rows[0])).toBe(false);
     expect(canGoIn(undefined)).toBe(false);
-    expect(rowAction(archive!)).toBe("in");
-    // A repo with folders opens too, until Story A5 (T-1404).
-    expect(rowAction(v.rows.find((r) => r.name === "cost-reports")!)).toBe("in");
-    expect(rowAction(notes!)).toBe("start");
+    // A plain folder with folders in it.
+    expect(rowAction(row("archive"))).toBe("in");
+    // A repo, folders inside or not; a folder with none.
+    expect(rowAction(row("cost-reports"))).toBe("start");
+    expect(rowAction(row("notes"))).toBe("start");
     expect(rowAction(v.rows[0])).toBe("start");
+    // A macOS-protected folder, listed unread, opens.
+    const protectedView = viewOf("", HOME, [entry("Documents", 1, { isRepo: false, hasFolders: true })]);
+    expect(rowAction(protectedView.rows[1])).toBe("in");
   });
 
   it("knows a project: a repo, or a folder with no folders", () => {
@@ -338,6 +343,50 @@ describe("contactTag", () => {
   it("is only for the exact folder", () => {
     expect(contactTag(byFolder, WORK, "claude")).toBeNull();
     expect(contactTag(byFolder, `${ROLES}/src`, "claude")).toBeNull();
+  });
+});
+
+describe("picking a folder where a session runs", () => {
+  const contact = (id: string, cwd: string, more: Partial<Instance>): Instance => ({
+    id,
+    cwd,
+    name: id,
+    status: "running",
+    startedAt: 0,
+    backend: "claude",
+    ...more,
+  });
+  const ROLES = `${WORK}/roles`;
+  const byFolder = contactsByFolder([
+    contact("stopped one", ROLES, { status: "stopped" }),
+    contact("oc", ROLES, { backend: "opencode" }),
+    contact("cc", `${ROLES}/`, {}),
+    contact("cc two", ROLES, {}),
+  ]);
+
+  it("finds the first running session with the chosen backend", () => {
+    expect(runningAt(byFolder, ROLES, "claude")?.id).toBe("cc");
+    expect(runningAt(byFolder, ROLES, "opencode")?.id).toBe("oc");
+    expect(runningAt(byFolder, `${WORK}/other`, "claude")).toBeNull();
+    const stoppedOnly = contactsByFolder([contact("s", ROLES, { status: "stopped" })]);
+    expect(runningAt(stoppedOnly, ROLES, "claude")).toBeNull();
+  });
+
+  it("asks first, and a second pick goes to it: two Enters never start twice", () => {
+    const running = runningAt(byFolder, ROLES, "claude");
+    expect(pickAction(ROLES, running, null, null)).toBe("ask");
+    expect(pickAction(ROLES, running, ROLES, null)).toBe("go-to");
+    expect(pickAction(ROLES, running, ROLES, null)).toBe("go-to");
+  });
+
+  it("starts after Start another, and where nothing runs", () => {
+    const running = runningAt(byFolder, ROLES, "claude");
+    expect(pickAction(ROLES, running, null, ROLES)).toBe("start");
+    expect(pickAction(ROLES, running, ROLES, ROLES)).toBe("start");
+    expect(pickAction(`${WORK}/other`, null, null, null)).toBe("start");
+    // The question for another folder doesn't make this one go to it.
+    expect(pickAction(ROLES, running, `${WORK}/other`, null)).toBe("ask");
+    expect(pickAction(`${WORK}/other`, null, ROLES, ROLES)).toBe("start");
   });
 });
 

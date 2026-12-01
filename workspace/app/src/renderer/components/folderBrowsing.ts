@@ -221,12 +221,41 @@ export function isProject(entry: FolderEntry): boolean {
 }
 
 /**
- * What Enter or a click on a row does: "in" goes into it, "start" starts a session
- * there as Create does. For now a folder with folders in it opens and anything else
- * starts; Story A5 (T-1404) is to start on a project (isProject) and open the rest.
+ * What Enter or a click on a row does (Story A5): "start" picks the folder to start
+ * a session in, as Create does; "in" goes into it. "Use this folder" and a project
+ * start; any other folder opens. Also which rows have a Start button.
  */
 export function rowAction(row: BrowserRow): "in" | "start" {
-  return canGoIn(row) ? "in" : "start";
+  return row.entry === null || isProject(row.entry) ? "start" : "in";
+}
+
+// The session a pick of `folder` would duplicate: the first contact there running
+// with the chosen backend (Story A6). Null when there is none.
+export function runningAt(
+  byFolder: Map<string, Instance[]>,
+  folder: string,
+  backend: BackendName
+): Instance | null {
+  return byFolder.get(folderKey(folder))?.find((c) => c.status === "running" && c.backend === backend) ?? null;
+}
+
+/**
+ * What picking `folder` does (Story A6), from the session running there with the
+ * chosen backend, the folder whose "already running" question is showing, and the
+ * folder the builder chose Start another for. "ask" shows the question and starts
+ * nothing; while it shows, picking the folder again (Enter, Create) is "go-to", so
+ * two Enters never start a second session; "start" goes ahead, under today's alias
+ * rule.
+ */
+export function pickAction(
+  folder: string,
+  running: Instance | null,
+  askingFor: string | null,
+  anotherFor: string | null
+): "start" | "ask" | "go-to" {
+  if (anotherFor === folder) return "start";
+  if (askingFor === folder) return "go-to";
+  return running ? "ask" : "start";
 }
 
 export interface NameSegment {

@@ -12,7 +12,6 @@ import {
   canGoIn,
   completePath,
   contactTag,
-  contactsByFolder,
   crumbsOf,
   moveHighlight,
   nameSegments,
@@ -234,22 +233,43 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
 // A press on the list or the path line leaves the cursor in the Project box.
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
+// "A <backend> session is already running here", shown under the picked folder's
+// row (Story A6).
+export interface RunningQuestion {
+  path: string;
+  backendLabel: string;
+  name: string;
+}
+
 interface FolderBrowserProps {
   browser: FolderBrowserState;
-  instances: Instance[];
+  // The contacts by folder (contactsByFolder), for the rows' tags.
+  byFolder: Map<string, Instance[]>;
   backend: BackendName;
   busy: boolean;
-  // Start a session in `folder` as Create does; null is Create with nothing to act on.
+  // Pick `folder` as Create does; null is Create with nothing to act on.
   onStart: (folder: string | null) => void;
   // Fires as the box takes text, so the dialog can clear its messages.
   onEdit: () => void;
+  question: RunningQuestion | null;
+  onGoToRunning: () => void;
+  onStartAnother: () => void;
 }
 
-export function FolderBrowser({ browser, instances, backend, busy, onStart, onEdit }: FolderBrowserProps) {
+export function FolderBrowser({
+  browser,
+  byFolder,
+  backend,
+  busy,
+  onStart,
+  onEdit,
+  question,
+  onGoToRunning,
+  onStartAnother,
+}: FolderBrowserProps) {
   const { view, highlight, read } = browser;
   const listRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const byFolder = useMemo(() => contactsByFolder(instances), [instances]);
   const crumbs = read && browser.home !== null ? crumbsOf(read.folder, browser.home) : [];
   const viewKey = read ? `${read.folder}\n${read.filter}` : "";
 
@@ -273,15 +293,47 @@ export function FolderBrowser({ browser, instances, backend, busy, onStart, onEd
     }
   }, [view, viewKey, highlight, browser.revealRef]);
 
+  // The question, with its buttons, in sight as it appears.
+  useLayoutEffect(() => {
+    if (question) listRef.current?.querySelector(".fx-ask")?.scrollIntoView({ block: "nearest" });
+  }, [question]);
+
+  // Enter or a click on a row. The row is highlighted first: a pick is for the
+  // folder highlighted (the dialog drops one whose folder has changed).
   const activate = (index: number | null) => {
     const row = index === null ? undefined : view?.rows[index];
-    if (!row) {
+    if (!row || index === null) {
       onStart(browser.target);
       return;
     }
-    if (rowAction(row) === "in") browser.goIn(row);
+    if (index !== highlight) browser.setHighlight(index);
+    // While its question shows, picking the row again means Go to it.
+    if (rowAction(row) === "in" && question?.path !== row.path) browser.goIn(row);
     else onStart(row.path);
   };
+
+  const startRow = (index: number) => {
+    const row = view?.rows[index];
+    if (!row) return;
+    if (index !== highlight) browser.setHighlight(index);
+    onStart(row.path);
+  };
+
+  const questionView = question && (
+    <div className="fx-ask">
+      <span className="grow">
+        A {question.backendLabel} session is already running here: <b>{question.name}</b>
+      </span>
+      <button className="mini-btn primary" tabIndex={-1} onClick={onGoToRunning}>
+        Go to it
+      </button>
+      <button className="mini-btn" tabIndex={-1} onClick={onStartAnother}>
+        Start another
+      </button>
+    </div>
+  );
+  // Under its row; above the list for a typed folder the list has no row for.
+  const questionRow = question ? (view?.rows.findIndex((r) => r.path === question.path) ?? -1) : -1;
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const box = e.currentTarget;
@@ -371,12 +423,15 @@ export function FolderBrowser({ browser, instances, backend, busy, onStart, onEd
             const last = pointer.current;
             pointer.current = { x: e.clientX, y: e.clientY };
             if (last && last.x === e.clientX && last.y === e.clientY) return;
+            // The question stays with its row while the pointer goes to its buttons.
+            if (question) return;
             const item = (e.target as HTMLElement).closest<HTMLElement>(".fx-item");
             const index = item ? Number(item.dataset.i) : -1;
             if (index >= 0 && index !== highlight) browser.setHighlight(index);
           }}
         >
           {!view && <div className="fx-empty fx-loading">Reading…</div>}
+          {questionRow < 0 && questionView}
           {view?.rows.map((row, i) => {
             const tag = contactTag(byFolder, row.path, backend);
             const heading = row.kind === "folder" && !headingShown && view.heading;
@@ -391,7 +446,9 @@ export function FolderBrowser({ browser, instances, backend, busy, onStart, onEd
                 tag={tag}
                 age={row.entry ? ageText(row.entry.changedAt, now) : null}
                 onActivate={activate}
+                onStart={startRow}
                 onGoIn={browser.goIn}
+                after={i === questionRow ? questionView : null}
               />
             );
           })}
@@ -410,7 +467,9 @@ function FolderRowView({
   tag,
   age,
   onActivate,
+  onStart,
   onGoIn,
+  after,
 }: {
   row: BrowserRow;
   index: number;
@@ -419,7 +478,10 @@ function FolderRowView({
   tag: ReturnType<typeof contactTag>;
   age: string | null;
   onActivate: (index: number) => void;
+  onStart: (index: number) => void;
   onGoIn: (row: BrowserRow) => void;
+  // Drawn under the row: the "already running" question.
+  after: React.ReactNode;
 }) {
   const goesIn = canGoIn(row);
   return (
@@ -459,6 +521,20 @@ function FolderRowView({
               {age}
             </span>
           )}
+          {/* Shown on the highlighted row and under the pointer (CSS). */}
+          {rowAction(row) === "start" && (
+            <button
+              className="fx-start"
+              tabIndex={-1}
+              title="Start a session here"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStart(index);
+              }}
+            >
+              Start
+            </button>
+          )}
         </span>
         <button
           className={`fx-in${goesIn ? "" : " none"}`}
@@ -472,6 +548,7 @@ function FolderRowView({
           ›
         </button>
       </div>
+      {after}
     </>
   );
 }

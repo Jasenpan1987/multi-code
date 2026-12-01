@@ -2086,6 +2086,61 @@ button.secretary-bar-title:hover .secretary-bar-name {
   border-color: #a9dcb5;
 }
 
+/* A project row's Start (Story A5): on the highlighted row and under the pointer. */
+.fx-start {
+  visibility: hidden;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: bold;
+  font-family: inherit;
+  color: #fff;
+  background: linear-gradient(180deg, #6ba3d6 0%, #4a8ac4 100%);
+  border: 1px solid #3d7ab3;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.fx-item.active .fx-start,
+.fx-item:hover .fx-start {
+  visibility: visible;
+}
+
+/* "A … session is already running here" under its row (Story A6). */
+.fx-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 7px;
+  background: #fff8e1;
+  border-bottom: 1px solid #f0e0a8;
+  font-size: 11px;
+  color: #5a4300;
+}
+
+.fx-ask .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.mini-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  color: #2d5a8a;
+  background: linear-gradient(180deg, #fff 0%, #e3edf9 100%);
+  border: 1px solid #7b9cc7;
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mini-btn.primary {
+  color: #fff;
+  font-weight: bold;
+  background: linear-gradient(180deg, #6ba3d6 0%, #4a8ac4 100%);
+  border-color: #3d7ab3;
+}
+
 .fx-in {
   width: 24px;
   height: 22px;
