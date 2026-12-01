@@ -5,15 +5,18 @@ import {
   type BackendName,
   type CloneProgress,
   type CloneResult,
+  type Instance,
   type TypedFolder,
 } from "../../shared/types";
 import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
+import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
 
 const LAST_BACKEND_KEY = "multicode.lastBackend";
 const LAST_MODE_KEY = "multicode.lastNewMode";
 
-// Open folder: a folder that exists (made, if need be, with the picker's New Folder).
-// Clone from Git: a repo cloned into a folder the builder picks. Epic new-project.
+// Open folder: a folder that exists, found in the folder browser (epic projects) or
+// made, if need be, with the picker's New Folder. Clone from Git: a repo cloned into
+// a folder the builder picks. Epic new-project.
 type Mode = "open" | "clone";
 
 function readLastBackend(): BackendName {
@@ -31,17 +34,20 @@ const notAFolder = (path: string) =>
 
 interface NewInstanceDialogProps {
   open: boolean;
+  // The contacts, for the browser's "● running" and "N in Multi-Code" tags.
+  instances: Instance[];
   onClose: () => void;
   onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void;
 }
 
 export function NewInstanceDialog({
   open,
+  instances,
   onClose,
   onSubmit,
 }: NewInstanceDialogProps) {
   const [mode, setMode] = useState<Mode>("open");
-  const [path, setPath] = useState("");
+  const browser = useFolderBrowser(open, mode === "open");
   const [alias, setAlias] = useState("");
   const [backend, setBackend] = useState<BackendName>("claude");
   const [error, setError] = useState("");
@@ -102,22 +108,14 @@ export function NewInstanceDialog({
     };
   }, [open, backend]);
 
-  // Re-check duplicate when path or backend changes
+  // A refusal is about the folder and backend it was for: moving to another folder
+  // or backend clears it. The rows' "● running" tag tells beforehand.
+  const openTarget = browser.target;
   useEffect(() => {
-    if (!open || mode !== "open" || !path.trim()) {
-      setShowDuplicateWarning(false);
-      return;
-    }
-    let cancelled = false;
-    window.electronAPI
-      .hasRunningInstanceAt(path.trim(), backend)
-      .then((dup) => {
-        if (!cancelled) setShowDuplicateWarning(dup);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, mode, path, backend]);
+    if (mode !== "open") return;
+    setShowDuplicateWarning(false);
+    setError("");
+  }, [mode, openTarget, backend]);
 
   // The folder git would make, and whether something is there already. Empty folder
   // name means the repo's, as `git clone <url>`.
@@ -153,7 +151,6 @@ export function NewInstanceDialog({
   };
 
   const reset = () => {
-    setPath("");
     setAlias("");
     setUrl("");
     setParent("");
@@ -189,14 +186,6 @@ export function NewInstanceDialog({
     reset();
   };
 
-  const handleBrowse = async () => {
-    const dir = await window.electronAPI.selectDirectory();
-    if (dir) {
-      setPath(dir);
-      setError("");
-    }
-  };
-
   const handleBrowseParent = async () => {
     const dir = await window.electronAPI.selectDirectory(parent, "Choose where to clone");
     if (dir) {
@@ -205,9 +194,10 @@ export function NewInstanceDialog({
     }
   };
 
-  const handleSubmit = () => exclusive(async () => {
+  // Open folder's Create, and Enter or a click on a row that starts (FolderBrowser).
+  const startOn = (path: string | null) => exclusive(async () => {
     clearMessages();
-    if (!path.trim()) {
+    if (!path) {
       setError("Please select a project directory");
       return;
     }
@@ -277,8 +267,18 @@ export function NewInstanceDialog({
   const targetTaken = mode === "clone" && target !== null && target.kind !== "missing";
 
   return (
-    <div className="dialog-overlay" onClick={handleClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+    <div className="dialog-overlay new-instance-overlay" onClick={handleClose}>
+      <div
+        className="dialog new-instance-dialog"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+          // Its Esc only: an open diff window listens for Esc on the document.
+          e.preventDefault();
+          e.stopPropagation();
+          handleClose();
+        }}
+      >
         <h3 className="dialog-title">New Instance</h3>
 
         <div className="mode-tabs">
@@ -340,25 +340,14 @@ export function NewInstanceDialog({
 
         {mode === "open" && (
           <>
-            <div className="dialog-field">
-              <label>Project Directory</label>
-              <div className="path-input-row">
-                <input
-                  type="text"
-                  value={path}
-                  onChange={(e) => {
-                    setPath(e.target.value);
-                    setError("");
-                  }}
-                  placeholder="/path/to/project"
-                  className="dialog-input"
-                  disabled={busy}
-                />
-                <button className="browse-btn" disabled={busy} onClick={handleBrowse}>
-                  Browse
-                </button>
-              </div>
-            </div>
+            <FolderBrowser
+              browser={browser}
+              instances={instances}
+              backend={backend}
+              busy={busy}
+              onStart={(folder) => void startOn(folder)}
+              onEdit={() => setError("")}
+            />
 
             {showDuplicateWarning && (
               <div className="dialog-warning">
@@ -488,6 +477,13 @@ export function NewInstanceDialog({
         )}
 
         <div className="dialog-actions">
+          {mode === "open" && (
+            <span className="dialog-keys">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> choose · <kbd>Enter</kbd> open or start · <kbd>→</kbd> go in ·{" "}
+              <kbd>←</kbd> back · <kbd>Esc</kbd> close
+            </span>
+          )}
           <button
             className="dialog-btn cancel"
             disabled={busy && !cloning}
@@ -496,7 +492,7 @@ export function NewInstanceDialog({
             {cloning ? "Cancel clone" : "Cancel"}
           </button>
           {mode === "open" ? (
-            <button className="dialog-btn primary" disabled={busy} onClick={handleSubmit}>
+            <button className="dialog-btn primary" disabled={busy} onClick={() => void startOn(openTarget)}>
               Create
             </button>
           ) : (

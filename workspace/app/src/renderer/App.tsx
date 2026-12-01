@@ -1315,6 +1315,7 @@ export function App() {
 
       <NewInstanceDialog
         open={dialogOpen}
+        instances={instances}
         onClose={() => setDialogOpen(false)}
         onSubmit={handleNewInstance}
       />
