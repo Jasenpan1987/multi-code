@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   selectDirectory: (startFolder?: string, title?: string) =>
     ipcRenderer.invoke("select-directory", startFolder, title),
   checkFolder: (path: string) => ipcRenderer.invoke("check-folder", path),
+  listFolder: (path: string) => ipcRenderer.invoke("list-folder", path),
+  browseStart: () => ipcRenderer.invoke("browse-start"),
+  rememberPick: (pickedFolder: string) => ipcRenderer.invoke("remember-pick", pickedFolder),
   cloneRepo: (url: string, parent: string, folderName: string) =>
     ipcRenderer.invoke("clone-repo", url, parent, folderName),
   cancelClone: () => ipcRenderer.invoke("clone-cancel"),

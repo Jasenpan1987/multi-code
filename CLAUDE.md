@@ -87,7 +87,8 @@ once, they read the same contacts and overwrite each other's spawn files. Never 
   and time, kept until they click Got it; epic `session-notes`; never sent to the
   agent or the phone)
 - `settings.json` — theme, phone-link enabled, Secretary Mode, speech server address,
-  each project's default drop folder
+  each project's default drop folder, the folder the New dialog's browser starts in
+  (where the last project was picked from)
 - `remote-identity.json`, `remote-devices.json` — phone-link keys and paired devices (each
   with its token, its Web Push subscription and its last push error); 0600
 - `remote-push.json` — the VAPID keypair; its public half goes to each phone in `auth-ok`;
