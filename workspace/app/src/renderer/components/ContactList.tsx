@@ -11,7 +11,21 @@ import { dropsBefore } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 import { swallowHeldKeyRepeats } from "./dropFlow";
-import { aliveFirst } from "../../shared/reorder";
+import {
+  HIDE_STOPPED_LABEL,
+  HIDE_STOPPED_TITLE,
+  headerTitle,
+  memberRowName,
+  setStoppedShown,
+  showStoppedLabel,
+  showStoppedTitle,
+  soloProjectLine,
+  stoppedProjectsTitle,
+  toggleProjectFold,
+  toggleStoppedProjects,
+} from "./projectRows";
+import { useSidebarFold } from "../hooks/useSidebarFold";
+import { projectGroups, type ProjectGroup } from "../../shared/projectGroups";
 import type { ContextUsage, Instance } from "../../shared/types";
 
 // The row shows an abbreviated count, plus a percentage **only when the window size
@@ -127,17 +141,24 @@ export function ContactList({
     top: number;
   } | null>(null);
 
-  // Running contacts first, then stopped ones, each in stored order (aliveFirst).
-  // Only the view: `instances` stays in stored order, which drags change.
-  const shown = aliveFirst(instances);
+  // The sidebar's folds, kept by main across restarts. Changed only by a click here:
+  // an alert never folds or unfolds anything.
+  const { fold, updateFold } = useSidebarFold();
+
+  // Grouped by project folder (epic projects): projects with a running session, then
+  // "Stopped projects"; inside each, running sessions first, then stopped, each in
+  // stored order. Only the view: `instances` stays in stored order, which drags
+  // change, so a project whose last session stops comes back to its place.
+  const grouped = projectGroups(instances, unreadCounts, fold, selectedId);
+  const { listOrder } = grouped;
 
   // Cmd+1…9 and the digits shown while Cmd is held, and Option+Shift+Up/Down;
-  // see contactHotkeys.
+  // see contactHotkeys. The digits go to the rows in sight, top to bottom.
   const [showHotkeys, setShowHotkeys] = useState(false);
-  const hotkeyIds = hotkeyTargets(shown);
+  const hotkeyIds = hotkeyTargets(grouped.visibleRows.map((id) => ({ id })));
   // For the key listener, subscribed once.
-  const hotkeyRef = useRef({ hotkeyIds, shown, unreadCounts, selectedId, onSelect });
-  hotkeyRef.current = { hotkeyIds, shown, unreadCounts, selectedId, onSelect };
+  const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, selectedId, onSelect });
+  hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, selectedId, onSelect };
 
   // Before the folded return: the keys still switch with the list folded away.
   useEffect(
@@ -145,10 +166,10 @@ export function ContactList({
       listenForContactHotkeys(window, {
         targets: () => hotkeyRef.current.hotkeyIds,
         unreadTarget: (step) => {
-          const { shown: rows, unreadCounts: unread, selectedId: current } =
+          const { listOrder: order, unreadCounts: unread, selectedId: current } =
             hotkeyRef.current;
-          // The order the list draws.
-          const order = rows.map((i) => i.id);
+          // Every session in list order, folded ones too. Opening what folds the
+          // target away is T-1410's; until then its header marks it.
           return nextUnread(order, unread, current, step);
         },
         select: (id) => {
@@ -208,25 +229,226 @@ export function ContactList({
   const duplicateInstance = duplicateId
     ? instances.find((i) => i.id === duplicateId)
     : null;
-  const dragStatus = dragId
-    ? instances.find((i) => i.id === dragId)?.status
-    : undefined;
-  const noted = new Set(shown.filter((i) => i.note).map((i) => i.id));
+  const dragged = dragId ? instances.find((i) => i.id === dragId) : undefined;
+  const noted = new Set(instances.filter((i) => i.note).map((i) => i.id));
 
-  // The "N notes" line: the next noted session after the shown one, in the order
-  // the list draws. Takes the focus to its terminal, as the unread keys do; an
-  // Enter held on the line would repeat into it, so its repeats are swallowed.
+  // The "N notes" line: the next noted session after the shown one, in list order,
+  // folded ones too (opening their folds is T-1410's). Takes the focus to its
+  // terminal, as the unread keys do; an Enter held on the line would repeat into it,
+  // so its repeats are swallowed.
   const openNextNoted = () => {
-    const id = nextNoted(
-      shown.map((i) => i.id),
-      noted,
-      selectedId
-    );
+    const id = nextNoted(listOrder, noted, selectedId);
     if (!id) return;
     onSelect(id);
     swallowHeldKeyRepeats(window);
     requestAnimationFrame(() => getTerminal(id)?.focus());
   };
+
+  // One session's row. "member": under a project header, indented and a bit shorter,
+  // named by the session itself (memberRowName). "solo": a one-session project's row,
+  // with the project's name under the session's when they differ.
+  const renderRow = (inst: Instance, kind: "member" | "solo") => {
+    const label =
+      kind === "member" ? memberRowName(inst) : { text: inst.name, placeholder: false };
+    const projectLine = kind === "solo" ? soloProjectLine(inst) : null;
+    const nameEl = (
+      <span className={`contact-name${label.placeholder ? " row-default" : ""}`}>
+        {label.text}
+      </span>
+    );
+    // Drags move a session inside its own project only, and among rows of its own
+    // state: a running row dropped among stopped ones would go back up at once. A
+    // one-session project has nowhere to go yet (moving projects is T-1409's).
+    const draggable = kind === "member";
+    return (
+      <div
+        key={inst.id}
+        className={`contact-item ${selectedId === inst.id ? "selected" : ""} ${inst.status === "stopped" ? "stopped" : ""} ${unreadCounts.has(inst.id) ? "unread" : ""}`}
+        data-id={inst.id}
+        onClick={() => onSelect(inst.id)}
+        onContextMenu={(e) => handleContextMenu(e, inst.id)}
+        onMouseEnter={(e) => {
+          const name = e.currentTarget.querySelector<HTMLElement>(".contact-name");
+          // Only a name the sidebar cuts short gets a bubble. Measured here,
+          // because CSS can't tell whether the ellipsis is showing.
+          if (!name || name.scrollWidth <= name.clientWidth) return;
+          const row = e.currentTarget.getBoundingClientRect();
+          setNameTip({
+            text: label.text,
+            left: row.right,
+            top: row.top + row.height / 2,
+          });
+        }}
+        onMouseLeave={() => setNameTip(null)}
+        draggable={draggable}
+        data-dragging={dragId === inst.id ? "true" : undefined}
+        data-drop={drop?.id === inst.id ? (drop.before ? "before" : "after") : undefined}
+        onDragStart={(e) => {
+          if (!draggable) return;
+          setNameTip(null);
+          setDragId(inst.id);
+          e.dataTransfer.effectAllowed = "move";
+          // Some data is required or Firefox-style browsers cancel the drag;
+          // harmless in Electron and it makes the payload self-describing.
+          e.dataTransfer.setData("text/plain", inst.id);
+        }}
+        onDragOver={(e) => {
+          if (!dragged || dragged.id === inst.id) return;
+          if (inst.cwd !== dragged.cwd || inst.status !== dragged.status) return;
+          // Without preventDefault the drop event never fires at all.
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          const before = dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect());
+          setDrop((prev) =>
+            prev?.id === inst.id && prev.before === before ? prev : { id: inst.id, before }
+          );
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (!dragId || !drop) return endDrag();
+          // Only the intent goes across. The main process applies it to the
+          // order it actually has stored — see moveInstance.
+          onMove(dragId, drop.id, drop.before);
+          endDrag();
+        }}
+        onDragEnd={endDrag}
+      >
+        <Avatar
+          backend={inst.backend}
+          online={inst.status === "running"}
+          working={inst.working}
+          alert={unreadCounts.has(inst.id)}
+        />
+        {projectLine === null ? (
+          nameEl
+        ) : (
+          <span className="row-text">
+            {nameEl}
+            <span className="row-project">{projectLine}</span>
+          </span>
+        )}
+        {inst.note && (
+          <span
+            className="contact-note"
+            title={noteTitle(inst)}
+            role="img"
+            aria-label="Has a note"
+          >
+            ✎
+          </span>
+        )}
+        {showHotkeys && hotkeyIds.includes(inst.id) && (
+          <span className="contact-hotkey">{hotkeyIds.indexOf(inst.id) + 1}</span>
+        )}
+        {inst.contextUsage && (
+          <span
+            className="contact-context"
+            title={contextTitle(inst.contextUsage)}
+            // Only present when the window size is known, so the row can be
+            // tinted by fullness without pretending to know it otherwise.
+            data-fill={fillBand(inst.contextUsage)}
+            style={
+              {
+                "--fill-hue": contextFillHue(
+                  inst.contextUsage.inputTokens,
+                  inst.contextUsage.contextWindow
+                ),
+              } as React.CSSProperties
+            }
+          >
+            {contextLabel(inst.contextUsage)}
+          </span>
+        )}
+        {unreadCounts.has(inst.id) && (
+          <span className="unread-badge">
+            {formatUnread(unreadCounts.get(inst.id) ?? 0)}
+          </span>
+        )}
+        {inst.status === "stopped" && (
+          <button
+            className="start-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onStart(inst.id);
+            }}
+            title="Start"
+          >
+            ▶
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  // One project. With one session it is that session's row alone; with more, a
+  // header the builder folds with a click, then its rows. Unfolded, the header's
+  // right side has "N stopped" or "hide stopped" when the project runs and has
+  // stopped sessions. Folded, it sums up what it hides: the count, the unread total,
+  // a dot while one works, and a mark when the session shown is inside.
+  const renderProject = (g: ProjectGroup<Instance>, running: boolean) => {
+    if (!g.hasHeader) {
+      if (g.shown.length === 0) return null;
+      return (
+        <div key={g.cwd} className="group-solo" data-cwd={g.cwd}>
+          {g.shown.map((inst) => renderRow(inst, "solo"))}
+        </div>
+      );
+    }
+    // The header's own button: a click on it opens or closes the stopped rows and
+    // leaves the header's fold alone.
+    const stoppedButton = (shown: boolean, label: string, title: string) => (
+      <button
+        type="button"
+        className="group-stopped"
+        title={title}
+        onClick={(e) => {
+          e.stopPropagation();
+          void updateFold((f) => setStoppedShown(f, g.cwd, shown));
+        }}
+      >
+        {label}
+      </button>
+    );
+    return (
+      <div key={g.cwd} className="project-group" data-cwd={g.cwd}>
+        <div
+          className={`group-head${running ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
+          role="button"
+          aria-expanded={!g.folded}
+          title={headerTitle(g.cwd, g.holdsSelected)}
+          onClick={() => void updateFold((f) => toggleProjectFold(f, g.cwd))}
+        >
+          <span className="group-chevron" aria-hidden="true">
+            {g.folded ? "▶" : "▼"}
+          </span>
+          <span className="group-name">{g.name}</span>
+          {g.folded && <span className="group-count">{g.sessions.length}</span>}
+          {/* Right side. Room is left after these for a hover "+" (T-1409). */}
+          <span className="group-tail">
+            {g.folded && g.working && (
+              <span className="group-working" title="A session is working" />
+            )}
+            {g.folded && g.unread > 0 && (
+              <span className="unread-badge">{formatUnread(g.unread)}</span>
+            )}
+            {/* Both are false on a folded header (projectGroups). */}
+            {g.hiddenStopped > 0 &&
+              stoppedButton(
+                true,
+                showStoppedLabel(g.hiddenStopped),
+                showStoppedTitle(g.hiddenStopped)
+              )}
+            {g.stoppedOpen && stoppedButton(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
+          </span>
+        </div>
+        {!g.folded && (
+          <div className="group-body">{g.shown.map((inst) => renderRow(inst, "member"))}</div>
+        )}
+      </div>
+    );
+  };
+
+  const stoppedUnread = grouped.stopped.reduce((n, g) => n + g.unread, 0);
 
   return (
     <aside className="sidebar">
@@ -252,132 +474,37 @@ export function ContactList({
       )}
       {/* A scrolled row leaves its bubble behind, so scrolling drops it. */}
       <div className="contact-list" onScroll={() => setNameTip(null)}>
-        {/* Running first, then stopped (aliveFirst). A contact that starts
-            again goes back to its place among the running ones. */}
-        {shown.length === 0 ? (
+        {instances.length === 0 ? (
           <div className="sidebar-placeholder">No instances</div>
         ) : (
-          shown.map((inst) => (
-            <div
-              key={inst.id}
-              className={`contact-item ${selectedId === inst.id ? "selected" : ""} ${inst.status === "stopped" ? "stopped" : ""} ${unreadCounts.has(inst.id) ? "unread" : ""}`}
-              onClick={() => onSelect(inst.id)}
-              onContextMenu={(e) => handleContextMenu(e, inst.id)}
-              onMouseEnter={(e) => {
-                const name =
-                  e.currentTarget.querySelector<HTMLElement>(".contact-name");
-                // Only a name the sidebar cuts short gets a bubble. Measured here,
-                // because CSS can't tell whether the ellipsis is showing.
-                if (!name || name.scrollWidth <= name.clientWidth) return;
-                const row = e.currentTarget.getBoundingClientRect();
-                setNameTip({
-                  text: inst.name,
-                  left: row.right,
-                  top: row.top + row.height / 2,
-                });
-              }}
-              onMouseLeave={() => setNameTip(null)}
-              draggable
-              data-dragging={dragId === inst.id ? "true" : undefined}
-              data-drop={
-                drop?.id === inst.id ? (drop.before ? "before" : "after") : undefined
-              }
-              onDragStart={(e) => {
-                setNameTip(null);
-                setDragId(inst.id);
-                e.dataTransfer.effectAllowed = "move";
-                // Some data is required or Firefox-style browsers cancel the drag;
-                // harmless in Electron and it makes the payload self-describing.
-                e.dataTransfer.setData("text/plain", inst.id);
-              }}
-              onDragOver={(e) => {
-                if (!dragId || dragId === inst.id) return;
-                // Only among rows of its own group: a running row dropped among
-                // stopped ones would go back up to the running group at once.
-                if (inst.status !== dragStatus) return;
-                // Without preventDefault the drop event never fires at all.
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                const before = dropsBefore(
-                  e.clientY,
-                  e.currentTarget.getBoundingClientRect()
-                );
-                setDrop((prev) =>
-                  prev?.id === inst.id && prev.before === before
-                    ? prev
-                    : { id: inst.id, before }
-                );
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (!dragId || !drop) return endDrag();
-                // Only the intent goes across. The main process applies it to the
-                // order it actually has stored — see moveInstance.
-                onMove(dragId, drop.id, drop.before);
-                endDrag();
-              }}
-              onDragEnd={endDrag}
-            >
-              <Avatar
-                backend={inst.backend}
-                online={inst.status === "running"}
-                working={inst.working}
-                alert={unreadCounts.has(inst.id)}
-              />
-              <span className="contact-name">{inst.name}</span>
-              {inst.note && (
-                <span
-                  className="contact-note"
-                  title={noteTitle(inst)}
-                  role="img"
-                  aria-label="Has a note"
-                >
-                  ✎
+          <>
+            {grouped.running.map((g) => renderProject(g, true))}
+            {/* Projects with nothing running, folded by default. One whose session
+                starts goes back up to its place among the running ones. */}
+            {grouped.stopped.length > 0 && (
+              <div
+                className={`section-label${grouped.stoppedHoldsSelected ? " has-selected" : ""}`}
+                role="button"
+                aria-expanded={grouped.stoppedProjectsOpen}
+                title={
+                  stoppedProjectsTitle(grouped.stopped) +
+                  (grouped.stoppedHoldsSelected ? "\nThe session shown is in here" : "")
+                }
+                onClick={() => void updateFold(toggleStoppedProjects)}
+              >
+                <span className="group-chevron" aria-hidden="true">
+                  {grouped.stoppedProjectsOpen ? "▼" : "▶"}
                 </span>
-              )}
-              {showHotkeys && hotkeyIds.includes(inst.id) && (
-                <span className="contact-hotkey">
-                  {hotkeyIds.indexOf(inst.id) + 1}
-                </span>
-              )}
-              {inst.contextUsage && (
-                <span
-                  className="contact-context"
-                  title={contextTitle(inst.contextUsage)}
-                  // Only present when the window size is known, so the row can be
-                  // tinted by fullness without pretending to know it otherwise.
-                  data-fill={fillBand(inst.contextUsage)}
-                  style={
-                    {
-                      "--fill-hue": contextFillHue(
-                        inst.contextUsage.inputTokens,
-                        inst.contextUsage.contextWindow
-                      ),
-                    } as React.CSSProperties
-                  }
-                >
-                  {contextLabel(inst.contextUsage)}
-                </span>
-              )}
-              {unreadCounts.has(inst.id) && (
-                <span className="unread-badge">
-                  {formatUnread(unreadCounts.get(inst.id) ?? 0)}
-                </span>
-              )}
-              {inst.status === "stopped" && (
-                <button
-                  className="start-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStart(inst.id);
-                  }}
-                  title="Start"
-                >
-                  ▶
-                </button>
-              )}
-            </div>
-          ))
+                <span className="section-name">Stopped projects</span>
+                <span className="section-count">({grouped.stopped.length})</span>
+                {!grouped.stoppedProjectsOpen && stoppedUnread > 0 && (
+                  <span className="unread-badge">{formatUnread(stoppedUnread)}</span>
+                )}
+              </div>
+            )}
+            {grouped.stoppedProjectsOpen &&
+              grouped.stopped.map((g) => renderProject(g, false))}
+          </>
         )}
       </div>
       <div className="sidebar-actions">

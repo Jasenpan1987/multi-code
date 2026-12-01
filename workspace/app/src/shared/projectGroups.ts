@@ -29,6 +29,11 @@
 //     order, to sit right before or right after targetCwd's project. Same array back
 //     when nothing would change, like moveInOrder.
 //
+//   moveInProject(ids, cwdOf, dragId, targetId, placeBefore): string[]
+//     One session's drag inside its project: the project's contacts reordered among
+//     the stored places they already hold, so the project keeps its place. Same array
+//     back for a no-op or a drag across projects, which is refused.
+//
 //   newContactIndex(ids, cwdOf, cwd): number
 //     Where a new contact goes in the stored order: the top of its project, or the
 //     top of the list for a folder that has no project yet.
@@ -36,11 +41,13 @@
 //   projectName(cwd): string     The folder's last part, the header's name.
 //   EMPTY_FOLD                   The fold state before the builder folds anything.
 
+import { moveInOrder } from "./reorder";
+
 /** What the builder folded and opened. Kept by main across restarts (T-1406). */
 export interface FoldState {
   /** Projects (by cwd) whose header is folded. */
   folded: readonly string[];
-  /** Projects (by cwd) whose "▸ N stopped" line is opened. */
+  /** Projects (by cwd) whose stopped sessions are shown ("N stopped" clicked). */
   stoppedShown: readonly string[];
   /** Whether the "Stopped projects" section is open. Folded by default. */
   stoppedProjectsOpen: boolean;
@@ -68,9 +75,9 @@ export interface ProjectGroup<T extends GroupInput> {
   sessions: T[];
   /** The rows drawn, in that order, after the folding rules and the section's fold. */
   shown: T[];
-  /** How many stopped rows the "▸ N stopped" line stands for; 0 means no line. */
+  /** How many stopped rows "N stopped" stands for; 0 means it isn't drawn. */
   hiddenStopped: number;
-  /** The stopped rows are opened, so the "▾ hide stopped" line is drawn. */
+  /** The stopped rows are shown, so "hide stopped" is drawn. */
   stoppedOpen: boolean;
   /** False for a one-session project: its row stands alone, with no header. */
   hasHeader: boolean;
@@ -120,8 +127,8 @@ export function projectName(cwd: string): string {
  * says what holds it so the UI can mark that header or label. Opening what hides a
  * session is revealSession's, called where a session gets selected without a click on
  * its row. One exception, as in the mock: a running project's selected stopped session
- * is drawn under the running rows and the rest stay behind "▸ N stopped", N not counting
- * it, so that line folds and unfolds as usual and needs no reveal.
+ * is drawn under the running rows and the rest stay behind "N stopped", N not counting
+ * it, so that button opens and closes as usual and needs no reveal.
  *
  * An alert never unfolds anything: unread counts only feed the totals.
  */
@@ -210,7 +217,7 @@ export function projectGroups<T extends GroupInput>(
  * jump rather than a click on its row; the caller saves the result, so the session
  * stays in sight after it is left, as if the builder had opened the folds themselves.
  *
- * A stopped row behind "▸ N stopped" needs nothing: projectGroups draws the selected
+ * A stopped row behind "N stopped" needs nothing: projectGroups draws the selected
  * one. A fold on a one-session project hides nothing, so it stays.
  *
  * Returns `fold` itself when nothing hides the session, or it isn't in `items`, so a
@@ -297,6 +304,45 @@ export function moveProjectInOrder(
   const before = projectOrder(ids, cwdOf);
   const after = projectOrder(next, cwdOf);
   return after.every((cwd, i) => cwd === before[i]) ? ids : next;
+}
+
+/**
+ * Move session `dragId` right before or after `targetId`, both in one project, without
+ * moving the project: its contacts are reordered among the places in the stored order
+ * they already hold, and every other id stays where it is.
+ *
+ * moveInOrder on the whole list would move the project with its first contact: with
+ * stored [A1, B1, A2], A1 dropped below A2 would give [B1, A2, A1], and project A,
+ * placed by its first contact, would drop below B. Here it gives [A2, B1, A1].
+ *
+ * The phone's flat list (aliveFirst) reads the same order, so it shows the project's
+ * sessions in the sidebar's new order too, with the other projects' rows unmoved.
+ *
+ * Returns the input array unchanged for a no-op, an unknown id, or a target in
+ * another project, so a caller can compare by identity and skip persisting.
+ */
+export function moveInProject(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  dragId: string,
+  targetId: string,
+  placeBefore: boolean
+): string[] {
+  const cwd = cwdOf(dragId);
+  if (cwd === undefined || cwdOf(targetId) !== cwd) return ids;
+  if (!ids.includes(dragId) || !ids.includes(targetId)) return ids;
+  const slots: number[] = [];
+  ids.forEach((id, i) => {
+    if (cwdOf(id) === cwd) slots.push(i);
+  });
+  const members = slots.map((i) => ids[i]);
+  const reordered = moveInOrder(members, dragId, targetId, placeBefore);
+  if (reordered === members) return ids;
+  const next = [...ids];
+  slots.forEach((slot, k) => {
+    next[slot] = reordered[k];
+  });
+  return next;
 }
 
 /**

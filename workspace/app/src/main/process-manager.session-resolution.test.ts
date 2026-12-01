@@ -238,11 +238,13 @@ describe("the lookup is cached", () => {
 // the order it has stored, so a renderer whose list is stale can misplace one row but
 // can never rewrite the whole order.
 describe("moveInstance", () => {
-  // Listed a, b, c, d. Made from d up, because each new contact goes first.
+  // Listed a, b, c, d, all in one project: a drag moves a session inside its
+  // project only (epic projects). Made from d up, because each new contact goes to
+  // the top of its project.
   function four() {
     disk.latestByCwd.set(CWD, "ses-disk");
     return ["d", "c", "b", "a"]
-      .map((name) => manager.createInstance(`/Users/x/code/${name}`, name).id)
+      .map((name) => manager.createInstance(CWD, name).id)
       .reverse();
   }
   const order = () => manager.listInstances().map((i) => i.name);

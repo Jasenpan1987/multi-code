@@ -204,16 +204,59 @@ describe("a move contacts.json refuses", () => {
   it("is the same for one contact's drag", () => {
     const pm = loaded();
     state.failSave = true;
-    expect(() => pm.moveInstance("d1", "s1", true)).toThrow("ENOSPC");
+    expect(() => pm.moveInstance("s2", "s1", true)).toThrow("ENOSPC");
     expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
     expect(state.broadcasts).toBe(0);
 
     state.failSave = false;
-    pm.moveInstance("d1", "s1", true);
-    expect(savedIds()).toEqual(["d1", "s1", "a1", "s2", "a2"]);
+    pm.moveInstance("s2", "s1", true);
+    expect(savedIds()).toEqual(["s2", "a1", "s1", "d1", "a2"]);
     expect(listed(pm)).toEqual(savedIds());
     expect(state.saves).toBe(1);
     expect(state.broadcasts).toBe(1);
+  });
+});
+
+describe("moveInstance", () => {
+  it("moves a session inside its project without moving the project", () => {
+    const pm = loaded();
+    // api's first contact (a1) dropped below its last (a2): api keeps its place
+    // between shop and docs, rather than dropping below docs with a1.
+    const after = pm.moveInstance("a1", "a2", false);
+    expect(after.map((i) => i.id)).toEqual(["s1", "a2", "s2", "d1", "a1"]);
+    expect(savedIds()).toEqual(["s1", "a2", "s2", "d1", "a1"]);
+    expect(state.saves).toBe(1);
+    expect(state.broadcasts).toBe(1);
+    // The same places hold api's contacts; every other contact stayed put.
+    expect(savedIds().filter((id) => !id.startsWith("a"))).toEqual(["s1", "s2", "d1"]);
+    expect(savedIds().indexOf("s1")).toBe(0);
+    expect(savedIds().indexOf("d1")).toBe(3);
+  });
+
+  it("refuses a drag onto another project's session, saving and telling nobody", () => {
+    const pm = loaded();
+    for (const [drag, target, before] of [
+      ["d1", "s1", true],
+      ["s1", "a2", false],
+      ["a1", "d1", true],
+    ] as const) {
+      expect(pm.moveInstance(drag, target, before).map((i) => i.id)).toEqual(
+        SAVED.map((c) => c.id)
+      );
+    }
+    expect(state.saves).toBe(0);
+    expect(state.broadcasts).toBe(0);
+  });
+
+  it("does nothing for a drop in place or an unknown id", () => {
+    const pm = loaded();
+    pm.moveInstance("s1", "s2", true);
+    pm.moveInstance("s1", "s1", false);
+    pm.moveInstance("gone", "s1", true);
+    pm.moveInstance("s1", "gone", true);
+    expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
+    expect(state.saves).toBe(0);
+    expect(state.broadcasts).toBe(0);
   });
 });
 

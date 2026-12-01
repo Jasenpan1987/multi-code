@@ -6,8 +6,10 @@
 // grows by + New and Duplicate over weeks, so a project's contacts are scattered.
 
 import { describe, expect, it } from "vitest";
+import { aliveFirst } from "./reorder";
 import {
   EMPTY_FOLD,
+  moveInProject,
   moveProjectInOrder,
   newContactIndex,
   projectGroups,
@@ -778,6 +780,77 @@ describe("moveProjectInOrder — on the builder's list", () => {
       "s7",
     ]);
     expect(names(list.stopped)).toEqual(STOPPED_PROJECTS);
+  });
+});
+
+describe("moveInProject", () => {
+  // A project is the first letter: a1 and a2 are project a.
+  const byLetter = (id: string) => (id === "zz" ? undefined : id[0]);
+
+  it("keeps the project in its place when its first session moves down", () => {
+    // The case moveInOrder gets wrong: [B1, A2, A1] would put project A below B.
+    const next = moveInProject(["a1", "b1", "a2"], byLetter, "a1", "a2", false);
+    expect(next).toEqual(["a2", "b1", "a1"]);
+    expect(moveInProject(["a1", "b1", "a2"], byLetter, "a2", "a1", true)).toEqual([
+      "a2",
+      "b1",
+      "a1",
+    ]);
+  });
+
+  it("reorders the project's sessions among the places they hold, the rest untouched", () => {
+    const list = ["a1", "b1", "a2", "c1", "a3", "b2"];
+    const next = moveInProject(list, byLetter, "a3", "a1", true);
+    expect(next).toEqual(["a3", "b1", "a1", "c1", "a2", "b2"]);
+    // The same places hold project a's sessions; every other id is where it was.
+    list.forEach((id, i) => {
+      if (id[0] === "a") expect(next[i][0]).toBe("a");
+      else expect(next[i]).toBe(id);
+    });
+    expect(moveInProject(list, byLetter, "a1", "a2", false)).toEqual([
+      "a2",
+      "b1",
+      "a1",
+      "c1",
+      "a3",
+      "b2",
+    ]);
+  });
+
+  it("returns the same array for a no-op, an unknown id, or another project", () => {
+    const list = ["a1", "b1", "a2", "b2"];
+    expect(moveInProject(list, byLetter, "a1", "a1", true)).toBe(list);
+    // Dropped right above the next one of its project: it stays.
+    expect(moveInProject(list, byLetter, "a1", "a2", true)).toBe(list);
+    expect(moveInProject(list, byLetter, "a2", "a1", false)).toBe(list);
+    expect(moveInProject(list, byLetter, "a1", "b1", false)).toBe(list);
+    expect(moveInProject(list, byLetter, "a9", "a1", true)).toBe(list);
+    expect(moveInProject(list, byLetter, "a1", "a9", true)).toBe(list);
+    expect(moveInProject(list, byLetter, "zz", "a1", true)).toBe(list);
+  });
+
+  it("on the builder's list: the grouping stays, the phone's list agrees with the sidebar", () => {
+    const storedIds = STORED.map((r) => r.id);
+    const cwdOfRow = (id: string) => STORED.find((r) => r.id === id)?.cwd;
+    const rows = (order: string[]) => order.map((id) => STORED.find((r) => r.id === id) as Row);
+    // shop's first stored contact (s0, running) dropped below s1, the other running one.
+    const next = moveInProject(storedIds, cwdOfRow, "s0", "s1", false);
+    const list = group(rows(next));
+    expect(names(list.running)).toEqual(RUNNING_PROJECTS);
+    expect(names(list.stopped)).toEqual(STOPPED_PROJECTS);
+    expect(ids(project(list.running, "shop").sessions)).toEqual(["s1", "s0", "s2", "s3"]);
+    // Every other project's ids hold the same stored places.
+    storedIds.forEach((id, i) => {
+      if (cwdOfRow(id) !== "/x/code/shop") expect(next[i]).toBe(id);
+    });
+    // The phone's flat list shows shop's running sessions in the sidebar's order, and
+    // every other session where it was.
+    const phone = aliveFirst(rows(next)).map((r) => r.id);
+    const phoneBefore = aliveFirst(STORED).map((r) => r.id);
+    expect(phone.filter((id) => id === "s0" || id === "s1")).toEqual(["s1", "s0"]);
+    expect(phone.filter((id) => id !== "s0" && id !== "s1")).toEqual(
+      phoneBefore.filter((id) => id !== "s0" && id !== "s1")
+    );
   });
 });
 

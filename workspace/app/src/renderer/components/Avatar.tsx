@@ -10,7 +10,7 @@ import type { BackendName } from "../../shared/types";
 function Clawd() {
   return (
     <svg
-      className="mascot"
+      className="mascot mascot-clawd"
       viewBox="0 0 11 8"
       width="33"
       height="24"
@@ -35,7 +35,7 @@ function Clawd() {
 function OpenCodeMark() {
   return (
     <svg
-      className="mascot"
+      className="mascot mascot-opencode"
       viewBox="2 1.5 4 5"
       width="24"
       height="30"
