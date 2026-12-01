@@ -14,12 +14,12 @@ SDKs and draws its own chat UI) does that Multi-Code could use. Five ideas were 
 mocks: a cache-expiry hint, a list of the dev servers each session started, a worktree choice
 in Duplicate, a ⌘K search over sessions, and snooze. The builder:
 
-- dropped snooze ("没啥用，不要了");
-- picked something else from T3 Code: its sidebar can group threads by project. "我现在这样都放
-  一起就比较乱";
+- dropped snooze as of no use;
+- picked something else from T3 Code: its sidebar can group threads by project. The
+  builder finds their own list, every session in one column, messy;
 - added a pain point of their own: starting a session on an existing project means finding
-  its folder in the macOS picker, which "花很多时间，费眼睛". Most of the company's repos
-  share one long name prefix (`<company>-<team>-admin-…`), so the builder wants to type the
+  its folder in the macOS picker, which takes long and tires the eyes. Most of the
+  company's repos share one long name prefix (`<company>-<team>-admin-…`), so the builder wants to type the
   part after it and click the match.
 
 The other three ideas wait in `.omt/probes/t3-ideas/mock.html` with no decision.
@@ -47,17 +47,17 @@ layout); the PRD takes the mock's answers as assumptions.
 ## New dialog (mocks `project-search-v1.html`, then `project-search.html`)
 
 - **v1:** one search box over every folder one level under the places the sessions live in,
-  with the shared prefix grey, the match yellow, Enter to start. The builder liked it ("我觉得
-  很好"), and asked to drop the git / plain-folder icons on the rows ("太 confuse").
+  with the shared prefix grey, the match yellow, Enter to start. The builder liked it, and
+  asked to drop the git / plain-folder icons on the rows as confusing.
 - Asked how many levels to search, the builder answered that it should be a file browser,
-  where depth does not matter: "做成一个类似 file explore 的功能". Then, more exactly: "默认一个
-  路径 … 路径可以往上走、往下走 … 一开始如果没有，就先设到一般 user 底下的那个目录 … 等他这次
-  选定了以后，下次就都在这个默认路径底下了." Example: in `~/code` there is the work folder and
-  the study folder; after picking from the work folder, New opens there next time; one step
+  where depth does not matter, "like a file explorer". Then, more exactly: one default folder;
+  the browser goes up and down from it; with none yet, it is the user's home folder; once a
+  project is picked, the next time starts under that folder. Example: in `~/code` there is
+  the work folder and the study folder; after picking from the work folder, New opens there next time; one step
   back is `~/code`.
 - **v2** does that: one current folder with a clickable path above the list; typing filters
   that folder; → goes in, ← in an empty box goes up; a click or Enter on a project starts it,
   on a plain folder goes in; a typed path still works; the first open is the home folder, and
   each pick sets the next starting folder. The places column of an earlier v2 draft was
   removed, since going up is enough.
-- Folders from Claude Code's or OpenCode's own history: not wanted ("只搜文件夹").
+- Folders from Claude Code's or OpenCode's own history: not wanted (folders only).
