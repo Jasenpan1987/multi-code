@@ -229,7 +229,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1408: A never-renamed session shows its first message
 - **Type:** data
-- **Status:** in-progress (worktree ../multi-code-t1408)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B2
 - **Description:** For a contact whose name is still its folder's name, main reads the
   first message the builder typed in its current session (Claude: the transcript's first
@@ -319,3 +319,5 @@ a `+` per project, and the keys working across projects.
   Merged with T-1401 by hand (both settings fields kept). `Instance.firstMessage` added on
   `projects` as the contract between T-1407 and T-1408. T-1407 (then T-1409, T-1410, same
   agent: they share ContactList.tsx) and T-1408 (main part) started.
+- 2026-12-02: T-1408 done (GPT review: no read loop on a shrinking transcript, "none yet"
+  re-read by a listing; the renderer merges `firstMessage`).
