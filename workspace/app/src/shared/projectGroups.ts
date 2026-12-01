@@ -1,0 +1,317 @@
+// The contact list grouped by project folder, and moving a project as one block.
+//
+// In `shared/` for the same reason as reorder.ts: the renderer draws the groups and the
+// drop line, the main process applies a project move to the stored order, and both must
+// get the same answer.
+//
+// There is still one stored order, the list in contacts.json. Projects, their order and
+// the two sections are all read from it, so nothing migrates and the phone's flat list
+// (aliveFirst) keeps working off the same order. A project is the exact `cwd` of its
+// contacts, and its place is the place of its first contact.
+//
+// API
+//
+//   projectGroups(items, unread, fold, selectedId): GroupedList
+//     `items` in stored order. Two sections: projects with a running session, then
+//     "Stopped projects", each in stored order. Inside a project, running sessions
+//     first, then stopped, each in stored order. `shown` and `visibleRows` apply the
+//     builder's folds as they are; a fold that hides the selected session is reported
+//     (`holdsSelected`, `stoppedHoldsSelected`), not opened. The one exception: the
+//     selected stopped session of a running project is drawn under its running rows.
+//
+//   revealSession(fold, items, id): FoldState
+//     The fold state with whatever hides `id` opened, for a session selected by a jump
+//     (unread or notes keys, the notes bar, Go to it, a new session in a folded
+//     project). Same object back when nothing hides it, so a caller can skip saving.
+//
+//   moveProjectInOrder(ids, cwdOf, dragCwd, targetCwd, placeBefore): string[]
+//     The stored order with all of dragCwd's contacts moved, as one block in their own
+//     order, to sit right before or right after targetCwd's project. Same array back
+//     when nothing would change, like moveInOrder.
+//
+//   newContactIndex(ids, cwdOf, cwd): number
+//     Where a new contact goes in the stored order: the top of its project, or the
+//     top of the list for a folder that has no project yet.
+//
+//   projectName(cwd): string     The folder's last part, the header's name.
+//   EMPTY_FOLD                   The fold state before the builder folds anything.
+
+/** What the builder folded and opened. Kept by main across restarts (T-1406). */
+export interface FoldState {
+  /** Projects (by cwd) whose header is folded. */
+  folded: readonly string[];
+  /** Projects (by cwd) whose "▸ N stopped" line is opened. */
+  stoppedShown: readonly string[];
+  /** Whether the "Stopped projects" section is open. Folded by default. */
+  stoppedProjectsOpen: boolean;
+}
+
+export const EMPTY_FOLD: FoldState = {
+  folded: [],
+  stoppedShown: [],
+  stoppedProjectsOpen: false,
+};
+
+/** The part of a contact grouping reads. `Instance` fits as it is. */
+export interface GroupInput {
+  id: string;
+  cwd: string;
+  status: "running" | "stopped";
+  working?: boolean;
+}
+
+export interface ProjectGroup<T extends GroupInput> {
+  cwd: string;
+  /** The folder's last part. */
+  name: string;
+  /** Every session: running first, then stopped, each in stored order. */
+  sessions: T[];
+  /** The rows drawn, in that order, after the folding rules and the section's fold. */
+  shown: T[];
+  /** How many stopped rows the "▸ N stopped" line stands for; 0 means no line. */
+  hiddenStopped: number;
+  /** The stopped rows are opened, so the "▾ hide stopped" line is drawn. */
+  stoppedOpen: boolean;
+  /** False for a one-session project: its row stands alone, with no header. */
+  hasHeader: boolean;
+  /** The header is drawn folded: the builder's fold, also with the selected session
+   *  inside. Always false without a header. */
+  folded: boolean;
+  /** The selected session is one of `sessions` but not drawn: a folded header marks it.
+   *  Also true inside a closed "Stopped projects", whose label marks it instead
+   *  (`stoppedHoldsSelected`). */
+  holdsSelected: boolean;
+  /** Unread alerts over all its sessions, for the folded header. */
+  unread: number;
+  /** One of its running sessions is working, for the folded header's dot. */
+  working: boolean;
+}
+
+export interface GroupedList<T extends GroupInput> {
+  /** Projects with a running session, in stored order. */
+  running: ProjectGroup<T>[];
+  /** Projects with none, in stored order: the "Stopped projects" section. */
+  stopped: ProjectGroup<T>[];
+  /** The section is drawn open: the fold state's flag as it is. */
+  stoppedProjectsOpen: boolean;
+  /** The section is closed and the selected session is in it: its label marks it. */
+  stoppedHoldsSelected: boolean;
+  /** The session rows drawn, top to bottom: what Cmd+1…9 count. */
+  visibleRows: string[];
+  /** Every session in list order, as drawn with everything unfolded: what
+   *  Option+Shift+Down/Up and the notes jump walk. */
+  listOrder: string[];
+}
+
+/** A folder's last part: "/x/shop" and "/x/shop/" both give "shop". */
+export function projectName(cwd: string): string {
+  return cwd.split("/").filter((part) => part !== "").at(-1) ?? cwd;
+}
+
+/**
+ * The contact list grouped by project, with what is shown under `fold`.
+ *
+ * Only a view of `items`, as aliveFirst is: nothing here reorders the stored list, so a
+ * project whose last session stops drops to "Stopped projects" and comes back to the
+ * same place when one starts again.
+ *
+ * The builder's folds win, also over the selected session: a click on the header or the
+ * "Stopped projects" label that holds it folds it as it would any other, and the result
+ * says what holds it so the UI can mark that header or label. Opening what hides a
+ * session is revealSession's, called where a session gets selected without a click on
+ * its row. One exception, as in the mock: a running project's selected stopped session
+ * is drawn under the running rows and the rest stay behind "▸ N stopped", N not counting
+ * it, so that line folds and unfolds as usual and needs no reveal.
+ *
+ * An alert never unfolds anything: unread counts only feed the totals.
+ */
+export function projectGroups<T extends GroupInput>(
+  items: readonly T[],
+  unread: ReadonlyMap<string, number>,
+  fold: FoldState,
+  selectedId: string | null
+): GroupedList<T> {
+  // A Map keeps insertion order, so each project lands where its first contact is.
+  const byCwd = new Map<string, T[]>();
+  for (const item of items) {
+    const list = byCwd.get(item.cwd);
+    if (list) list.push(item);
+    else byCwd.set(item.cwd, [item]);
+  }
+
+  const isRunning = (s: T) => s.status === "running";
+  const selected = items.find((s) => s.id === selectedId);
+  const selectedProject = selected ? byCwd.get(selected.cwd) : undefined;
+  const stoppedProjectsOpen = fold.stoppedProjectsOpen;
+
+  const folded = new Set(fold.folded);
+  const stoppedShown = new Set(fold.stoppedShown);
+  const running: ProjectGroup<T>[] = [];
+  const stopped: ProjectGroup<T>[] = [];
+
+  for (const [cwd, list] of byCwd) {
+    const live = list.filter(isRunning);
+    const dead = list.filter((s) => !isRunning(s));
+    const sessions = [...live, ...dead];
+    const inRunning = live.length > 0;
+    const hasHeader = sessions.length > 1;
+    const isFolded = hasHeader && folded.has(cwd);
+
+    let shown: T[] = sessions;
+    let hiddenStopped = 0;
+    let stoppedOpen = false;
+    if (isFolded) {
+      shown = [];
+    } else if (inRunning && dead.length > 0) {
+      // Only a project with a running session folds its stopped rows; in "Stopped
+      // projects" they are all the project has.
+      if (stoppedShown.has(cwd)) {
+        stoppedOpen = true;
+      } else {
+        const kept = dead.filter((s) => s.id === selectedId);
+        shown = [...live, ...kept];
+        hiddenStopped = dead.length - kept.length;
+      }
+    }
+    if (!inRunning && !stoppedProjectsOpen) shown = [];
+
+    (inRunning ? running : stopped).push({
+      cwd,
+      name: projectName(cwd),
+      sessions,
+      shown,
+      hiddenStopped,
+      stoppedOpen,
+      hasHeader,
+      folded: isFolded,
+      holdsSelected: list === selectedProject && !shown.some((s) => s.id === selectedId),
+      unread: list.reduce((n, s) => n + (unread.get(s.id) ?? 0), 0),
+      working: live.some((s) => s.working === true),
+    });
+  }
+
+  const all = [...running, ...stopped];
+  return {
+    running,
+    stopped,
+    stoppedProjectsOpen,
+    stoppedHoldsSelected:
+      !stoppedProjectsOpen &&
+      selectedProject !== undefined &&
+      !selectedProject.some(isRunning),
+    visibleRows: all.flatMap((g) => g.shown.map((s) => s.id)),
+    listOrder: all.flatMap((g) => g.sessions.map((s) => s.id)),
+  };
+}
+
+/**
+ * The fold state with whatever hides session `id` opened: its project's header, and
+ * "Stopped projects" when its project has nothing running. For a session selected by a
+ * jump rather than a click on its row; the caller saves the result, so the session
+ * stays in sight after it is left, as if the builder had opened the folds themselves.
+ *
+ * A stopped row behind "▸ N stopped" needs nothing: projectGroups draws the selected
+ * one. A fold on a one-session project hides nothing, so it stays.
+ *
+ * Returns `fold` itself when nothing hides the session, or it isn't in `items`, so a
+ * caller can compare by identity and skip saving.
+ */
+export function revealSession(
+  fold: FoldState,
+  items: readonly GroupInput[],
+  id: string
+): FoldState {
+  const session = items.find((s) => s.id === id);
+  if (!session) return fold;
+  const project = items.filter((s) => s.cwd === session.cwd);
+  const unfold = project.length > 1 && fold.folded.includes(session.cwd);
+  const openSection =
+    !fold.stoppedProjectsOpen && !project.some((s) => s.status === "running");
+  if (!unfold && !openSection) return fold;
+  return {
+    ...fold,
+    folded: unfold ? fold.folded.filter((cwd) => cwd !== session.cwd) : fold.folded,
+    stoppedProjectsOpen: fold.stoppedProjectsOpen || openSection,
+  };
+}
+
+// Projects by their place: each cwd once, where its first id is. Ids with no cwd
+// belong to no project and are skipped.
+function projectOrder(ids: string[], cwdOf: (id: string) => string | undefined): string[] {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    const cwd = cwdOf(id);
+    if (cwd !== undefined) seen.add(cwd);
+  }
+  return [...seen];
+}
+
+/**
+ * Move every id of `dragCwd` so its project sits immediately before or after
+ * `targetCwd`'s project, the moved ids keeping their own order and every other id
+ * keeping its order too.
+ *
+ * A project's contacts need not sit together in the stored order (a session added
+ * before grouping existed, or by today's drags), so "before" means right before the
+ * target's first id, which is its place. "After" means right before the first id of
+ * the project that follows the target, not after the target's last id: another
+ * project's place can lie between the target's first and last ids, and landing past
+ * it would show the dragged project one place too low.
+ *
+ * Returns the input array unchanged when the project order would stay the same, or the
+ * arguments don't make sense, so a caller can compare by identity and skip persisting.
+ * A drop in place of a project whose ids are scattered is a no-op too: gathering them
+ * would change nothing on the sidebar, only the phone's flat list.
+ */
+export function moveProjectInOrder(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  dragCwd: string,
+  targetCwd: string,
+  placeBefore: boolean
+): string[] {
+  if (dragCwd === targetCwd) return ids;
+  const block = ids.filter((id) => cwdOf(id) === dragCwd);
+  const rest = ids.filter((id) => cwdOf(id) !== dragCwd);
+  const targetAt = rest.findIndex((id) => cwdOf(id) === targetCwd);
+  if (block.length === 0 || targetAt === -1) return ids;
+
+  let insertAt = targetAt;
+  if (!placeBefore) {
+    const placed = new Set<string>();
+    insertAt = rest.length;
+    for (let i = 0; i < rest.length; i++) {
+      const cwd = cwdOf(rest[i]);
+      if (cwd === undefined || placed.has(cwd)) continue;
+      placed.add(cwd);
+      if (i > targetAt) {
+        insertAt = i;
+        break;
+      }
+    }
+  }
+
+  const next = [...rest];
+  next.splice(insertAt, 0, ...block);
+
+  const before = projectOrder(ids, cwdOf);
+  const after = projectOrder(next, cwdOf);
+  return after.every((cwd, i) => cwd === before[i]) ? ids : next;
+}
+
+/**
+ * Where a new contact in `cwd` goes in the stored order: before the first contact of
+ * its project, so it is the top of that project, or 0 for a folder with no project
+ * yet, which then makes a project at the top.
+ *
+ * A new session runs, and a project's running sessions come first in stored order, so
+ * the top of the stored project is the top of the drawn one too.
+ */
+export function newContactIndex(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  cwd: string
+): number {
+  const at = ids.findIndex((id) => cwdOf(id) === cwd);
+  return at === -1 ? 0 : at;
+}
