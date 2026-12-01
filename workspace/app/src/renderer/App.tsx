@@ -15,7 +15,12 @@ import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
 import { newContactIndex, projectGroups } from "../shared/projectGroups";
-import { foldForSelect, type SelectSource } from "./components/sessionJump";
+import {
+  foldForSelect,
+  jumpUnlessOvertaken,
+  type SelectionSeq,
+  type SelectSource,
+} from "./components/sessionJump";
 import {
   applyBriefUpdate,
   isReadableBrief,
@@ -118,7 +123,15 @@ export function App() {
   // moved, or started writing, since they picked it.
   const composeOpenRef = useRef(composeOpen);
   composeOpenRef.current = composeOpen;
+  // Every selection takes the next number (sessionJump's SelectionSeq), plain row
+  // clicks too: a jump still saving folds drops its select when another selection
+  // came meanwhile, and a Duplicate that finishes late joins the list without
+  // taking the builder away.
   const selectionMovesRef = useRef(0);
+  const selectionSeq = useRef<SelectionSeq>({
+    current: () => selectionMovesRef.current,
+    next: () => ++selectionMovesRef.current,
+  }).current;
   // The file the diff window is showing, or null when it's closed. Not
   // per-instance: a diff belongs to a moment, so switching instances closes it
   // rather than remembering one per contact.
@@ -492,7 +505,7 @@ export function App() {
   // plays nothing, red dot or not: briefs play from the secretary bar's Play.
   const handleSelect = useCallback(
     (id: string) => {
-      selectionMovesRef.current++;
+      selectionSeq.next();
       setSelectedId(id);
       stopMessageSound(id);
       markRead(id);
@@ -508,12 +521,19 @@ export function App() {
   // has drawn it.
   const openSession = useCallback(
     async (id: string, source: SelectSource) => {
-      await updateFold((f) => foldForSelect(f, instancesRef.current, id, source));
-      handleSelect(id);
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      requestAnimationFrame(() => getTerminal(id)?.focus());
+      // A selection made while the folds were saving wins: this one then neither
+      // selects nor takes the focus.
+      await jumpUnlessOvertaken(
+        selectionSeq,
+        () => updateFold((f) => foldForSelect(f, instancesRef.current, id, source)),
+        () => {
+          handleSelect(id);
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          requestAnimationFrame(() => getTerminal(id)?.focus());
+        }
+      );
     },
-    [handleSelect, updateFold]
+    [handleSelect, updateFold, selectionSeq]
   );
 
   // A new contact the builder will see: its project opens if folded (sessionJump,
@@ -556,6 +576,7 @@ export function App() {
         backend
       );
       setInstances((prev) => withNewContact(prev, instance));
+      selectionSeq.next();
       setSelectedId(instance.id);
       revealNew(instance);
       setDialogOpen(false);
@@ -592,6 +613,7 @@ export function App() {
       try {
         const instance = await window.electronAPI.newSessionInProject(cwd, backend);
         setInstances((prev) => withNewContact(prev, instance));
+        selectionSeq.next();
         setSelectedId(instance.id);
         revealNew(instance);
         playCoughSound();
@@ -610,6 +632,7 @@ export function App() {
       setInstances((prev) =>
         prev.map((inst) => (inst.id === id ? instance : inst))
       );
+      selectionSeq.next();
       setSelectedId(id);
       playCoughSound();
     }
@@ -622,9 +645,10 @@ export function App() {
       setInstances((prev) =>
         prev.map((inst) => (inst.id === id ? newInstance : inst))
       );
+      selectionSeq.next();
       setSelectedId(newInstance.id);
     }
-  }, []);
+  }, [selectionSeq]);
 
   // At the top of its project and shown, like a contact just made with + New.
   // Duplicate's choice (epic duplicate-options). The dialog's Enter would repeat
@@ -654,6 +678,7 @@ export function App() {
         !composeOpenRef.current;
       // Shown, and its project opened, only if the builder is still where they were.
       if (stayed) {
+        selectionSeq.next();
         setSelectedId(instance.id);
         revealNew(instance);
       }

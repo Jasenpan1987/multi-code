@@ -37,3 +37,32 @@ export function foldForSelect(
 ): FoldState {
   return revealsOn(source) ? revealSession(fold, items, id) : fold;
 }
+
+/**
+ * A count of selections: every way of selecting a session takes the next number,
+ * plain row clicks too, so a jump can tell whether it has been overtaken.
+ */
+export interface SelectionSeq {
+  /** The number of the latest selection. */
+  current(): number;
+  /** Takes the next number, for a selection starting now, and returns it. */
+  next(): number;
+}
+
+/**
+ * A jump: open what folds the session away, then select it, unless the builder has
+ * selected something else while the folds were being saved (a row click, a digit,
+ * another jump). A late jump then drops its select and focus rather than taking the
+ * builder back. Resolves to whether it selected.
+ */
+export async function jumpUnlessOvertaken(
+  seq: SelectionSeq,
+  reveal: () => Promise<void>,
+  select: () => void
+): Promise<boolean> {
+  const mine = seq.next();
+  await reveal();
+  if (seq.current() !== mine) return false;
+  select();
+  return true;
+}

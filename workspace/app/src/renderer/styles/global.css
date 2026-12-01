@@ -2556,6 +2556,10 @@ button.secretary-bar-title:hover .secretary-bar-name {
   z-index: 2000;
   min-width: 100px;
   padding: 2px 0;
+  /* ContextMenu keeps it inside the window (menuPlacement); one taller than the
+     window scrolls. */
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
 }
 
 .context-menu-item {

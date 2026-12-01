@@ -100,7 +100,8 @@ type Section = "running" | "stopped";
 type Menu =
   | { kind: "session"; x: number; y: number; instanceId: string }
   | { kind: "project"; x: number; y: number; cwd: string }
-  | { kind: "add"; x: number; y: number; cwd: string };
+  // `flipY`: the header's top, which the "+" menu opens upward from near the bottom.
+  | { kind: "add"; x: number; y: number; flipY?: number; cwd: string };
 
 type Availability = Readonly<Record<BackendName, BackendAvailability | null>>;
 const UNCHECKED: Availability = { claude: null, opencode: null };
@@ -604,7 +605,10 @@ export function ContactList({
                 const at = e.currentTarget.getBoundingClientRect();
                 const head = e.currentTarget.closest(".group-head")?.getBoundingClientRect();
                 const x = at.width > 0 ? at.left : (head?.right ?? 0) - 20;
-                openMenu({ kind: "add", x, y: (head?.bottom ?? at.bottom) + 1, cwd: g.cwd }, true);
+                openMenu(
+                  { kind: "add", x, y: (head?.bottom ?? at.bottom) + 1, flipY: head?.top, cwd: g.cwd },
+                  true
+                );
               }}
             >
               +
@@ -749,6 +753,7 @@ export function ContactList({
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
+          flipY={contextMenu.kind === "add" ? contextMenu.flipY : undefined}
           onClose={() => setContextMenu(null)}
           items={menuItems(contextMenu)}
         />

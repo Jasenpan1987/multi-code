@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { placeMenu } from "./menuPlacement";
 
 export interface ContextMenuItem {
   label: string;
@@ -11,14 +12,39 @@ export interface ContextMenuItem {
 }
 
 interface ContextMenuProps {
+  // Its top-left corner when it fits: the pointer, or under the button that opened it.
   x: number;
   y: number;
+  // The edge it opens upward from near the window's bottom: that button's top. The
+  // pointer's y by default.
+  flipY?: number;
   items: ContextMenuItem[];
   onClose: () => void;
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, flipY, items, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  // Measured before it is painted, and placed so every item is inside the window
+  // (placeMenu). Measured unplaced, hidden at the window's corner, where nothing
+  // squeezes it; again when its items change (a tool's reason line comes in once
+  // main answers) or it is opened somewhere else.
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const shape = items.map((item) => `${item.label}|${item.detail ?? ""}`).join("\n");
+  useLayoutEffect(() => {
+    setPlace(null);
+  }, [x, y, flipY, shape]);
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (place !== null || !el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setPlace(
+      placeMenu(
+        { x, y, flipY },
+        { width, height },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    );
+  }, [place, x, y, flipY]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -31,7 +57,15 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   }, [onClose]);
 
   return (
-    <div ref={menuRef} className="context-menu" style={{ top: y, left: x }}>
+    <div
+      ref={menuRef}
+      className="context-menu"
+      style={
+        place
+          ? { top: place.top, left: place.left }
+          : { top: 0, left: 0, visibility: "hidden" }
+      }
+    >
       {items.map((item) => (
         <Fragment key={item.label}>
           {item.separatorBefore && <div className="context-menu-sep" />}

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FOLD, type FoldState, type GroupInput } from "../../shared/projectGroups";
-import { foldForSelect, revealsOn, type SelectSource } from "./sessionJump";
+import {
+  foldForSelect,
+  jumpUnlessOvertaken,
+  revealsOn,
+  type SelectionSeq,
+  type SelectSource,
+} from "./sessionJump";
 
 // shop has two sessions, one running; blog has one, stopped (in Stopped projects).
 const rows: GroupInput[] = [
@@ -64,5 +70,62 @@ describe("foldForSelect", () => {
   it("opens the project of a new session that isn't in the list yet", () => {
     const added: GroupInput = { id: "a3", cwd: "/w/shop", status: "running" };
     expect(foldForSelect(shut, [...rows, added], "a3", "new")).toEqual({ ...shut, folded: [] });
+  });
+});
+
+describe("jumpUnlessOvertaken", () => {
+  // The app's counter: bumped by every selection, plain clicks included.
+  function counter() {
+    let n = 0;
+    const seq: SelectionSeq = { current: () => n, next: () => ++n };
+    return { seq, click: () => seq.next() };
+  }
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it("selects once the folds are saved", async () => {
+    const { seq } = counter();
+    const selected: string[] = [];
+    expect(await jumpUnlessOvertaken(seq, async () => {}, () => selected.push("a"))).toBe(true);
+    expect(selected).toEqual(["a"]);
+  });
+
+  it("drops a late jump when a row was clicked while its folds were saving", async () => {
+    const { seq, click } = counter();
+    const save = deferred();
+    const selected: string[] = [];
+    const jump = jumpUnlessOvertaken(seq, () => save.promise, () => selected.push("a"));
+    click();
+    save.resolve();
+    expect(await jump).toBe(false);
+    expect(selected).toEqual([]);
+  });
+
+  it("lets the newer of two jumps win, whichever save comes back first", async () => {
+    const { seq } = counter();
+    const first = deferred();
+    const second = deferred();
+    const selected: string[] = [];
+    const a = jumpUnlessOvertaken(seq, () => first.promise, () => selected.push("a"));
+    const b = jumpUnlessOvertaken(seq, () => second.promise, () => selected.push("b"));
+    second.resolve();
+    expect(await b).toBe(true);
+    first.resolve();
+    expect(await a).toBe(false);
+    expect(selected).toEqual(["b"]);
+  });
+
+  it("still selects when nothing else happened, however long the save took", async () => {
+    const { seq } = counter();
+    const save = deferred();
+    const selected: string[] = [];
+    const jump = jumpUnlessOvertaken(seq, () => save.promise, () => selected.push("a"));
+    await Promise.resolve();
+    save.resolve();
+    expect(await jump).toBe(true);
+    expect(selected).toEqual(["a"]);
   });
 });
