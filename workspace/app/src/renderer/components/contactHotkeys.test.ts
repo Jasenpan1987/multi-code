@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EMPTY_FOLD, projectGroups, type GroupInput } from "../../shared/projectGroups";
 import {
   HINT_DELAY_MS,
   hotkeyDigit,
@@ -120,11 +121,16 @@ describe("listenForContactHotkeys", () => {
       paused: false,
       shown: false,
       selected: [] as string[],
+      // Which key chose each, in step with `selected`.
+      by: [] as string[],
     };
     const stop = listenForContactHotkeys(target, {
       targets: () => state.targets,
       unreadTarget: (step) => (step === 1 ? state.unread.next : state.unread.previous),
-      select: (id) => state.selected.push(id),
+      select: (id, by) => {
+        state.selected.push(id);
+        state.by.push(by);
+      },
       showHints: (shown) => {
         state.shown = shown;
       },
@@ -179,6 +185,14 @@ describe("listenForContactHotkeys", () => {
     expect(t.state.selected).toEqual(["c", "a"]);
     expect(e.defaultPrevented).toBe(true);
     expect(e.cancelBubble).toBe(true);
+  });
+
+  it("says which key chose the contact, so only an unread key opens folds", () => {
+    const t = setup();
+    t.optShift("ArrowDown");
+    t.cmd("2", "Digit2");
+    expect(t.state.selected).toEqual(["c", "b"]);
+    expect(t.state.by).toEqual(["unread", "digit"]);
   });
 
   it("swallows Option+Shift+Down with no unread contact to show", () => {
@@ -316,5 +330,46 @@ describe("listenForContactHotkeys", () => {
     expect(t.state.shown).toBe(false);
     t.cmd("1", "Digit1");
     expect(t.state.selected).toEqual([]);
+  });
+});
+
+// The orders ContactList gives these on the grouped sidebar (epic projects, Story B6):
+// the digits go to the rows in sight, the unread keys walk every session in list
+// order, folded ones too.
+describe("on the grouped sidebar", () => {
+  const W = "/w";
+  // Stored order: shop a1 (running), docs d1 (running), shop a2 (running), docs d2
+  // (stopped), blog b1 (stopped, a project with nothing running).
+  const rows: GroupInput[] = [
+    { id: "a1", cwd: `${W}/shop`, status: "running" },
+    { id: "d1", cwd: `${W}/docs`, status: "running" },
+    { id: "a2", cwd: `${W}/shop`, status: "running" },
+    { id: "d2", cwd: `${W}/docs`, status: "stopped" },
+    { id: "b1", cwd: `${W}/blog`, status: "stopped" },
+  ];
+  const shopFolded = { ...EMPTY_FOLD, folded: [`${W}/shop`] };
+
+  it("gives the digits to the rows in sight only, top to bottom", () => {
+    const all = projectGroups(rows, new Map(), EMPTY_FOLD, null);
+    expect(hotkeyTargets(all.visibleRows.map((id) => ({ id })))).toEqual(["a1", "a2", "d1"]);
+    // shop folded, docs' stopped row behind "1 stopped", blog in Stopped projects.
+    const folded = projectGroups(rows, new Map(), shopFolded, null);
+    expect(hotkeyTargets(folded.visibleRows.map((id) => ({ id })))).toEqual(["d1"]);
+  });
+
+  it("walks the unread keys over every session in list order, folded ones too", () => {
+    const { listOrder } = projectGroups(rows, new Map(), shopFolded, null);
+    expect(listOrder).toEqual(["a1", "a2", "d1", "d2", "b1"]);
+    const unread = new Map([
+      ["a2", 1],
+      ["d2", 1],
+      ["b1", 1],
+    ]);
+    // From d1: the stopped one behind "1 stopped", then Stopped projects, then round
+    // to the folded shop.
+    expect(nextUnread(listOrder, unread, "d1", 1)).toBe("d2");
+    expect(nextUnread(listOrder, unread, "d2", 1)).toBe("b1");
+    expect(nextUnread(listOrder, unread, "b1", 1)).toBe("a2");
+    expect(nextUnread(listOrder, unread, "a2", -1)).toBe("b1");
   });
 });

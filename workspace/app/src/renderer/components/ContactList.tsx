@@ -5,7 +5,6 @@ import { Avatar } from "./Avatar";
 import { RenameSessionDialog } from "./RenameSessionDialog";
 import { DuplicateDialog } from "./DuplicateDialog";
 import type { DuplicateChoice } from "./duplicateOptions";
-import { getTerminal } from "./TerminalView";
 import { vsCodeErrorMessage } from "./QuickActionsSection";
 import { contextFillHue, formatContextPercent, formatTokens } from "./formatTokens";
 import { dropsBefore } from "./contactOrder";
@@ -30,8 +29,9 @@ import {
   toggleStoppedProjects,
   unfoldAll,
 } from "./projectRows";
-import { useSidebarFold } from "../hooks/useSidebarFold";
-import { projectGroups, revealSession, type ProjectGroup } from "../../shared/projectGroups";
+import type { FoldChange } from "../hooks/useSidebarFold";
+import type { SelectSource } from "./sessionJump";
+import type { GroupedList, ProjectGroup } from "../../shared/projectGroups";
 import type {
   BackendAvailability,
   BackendName,
@@ -107,10 +107,19 @@ const UNCHECKED: Availability = { claude: null, opencode: null };
 
 interface ContactListProps {
   instances: Instance[];
+  // `instances` grouped by project folder, under the folds (App; projectGroups).
+  grouped: GroupedList<Instance>;
+  // Changes the folds; main keeps them (useSidebarFold, held by App). Only ever
+  // called for the builder's own clicks: an alert never folds or unfolds anything.
+  updateFold: (change: FoldChange) => Promise<void>;
   selectedId: string | null;
   // Unread alerts per contact; absent means none.
   unreadCounts: ReadonlyMap<string, number>;
+  // A click on a row.
   onSelect: (id: string) => void;
+  // A session selected by a key or the "N notes" line: App opens what folds it
+  // away, shows it and gives its terminal the focus (sessionJump).
+  onOpenSession: (id: string, source: SelectSource) => void;
   onNew: () => void;
   onStart: (id: string) => void;
   onRestart: (id: string) => void;
@@ -137,9 +146,12 @@ interface ContactListProps {
 
 export function ContactList({
   instances,
+  grouped,
+  updateFold,
   selectedId,
   unreadCounts,
   onSelect,
+  onOpenSession,
   onNew,
   onStart,
   onRestart,
@@ -178,15 +190,10 @@ export function ContactList({
     top: number;
   } | null>(null);
 
-  // The sidebar's folds, kept by main across restarts. Changed only by the builder:
-  // an alert never folds or unfolds anything.
-  const { fold, updateFold } = useSidebarFold();
-
   // Grouped by project folder (epic projects): projects with a running session, then
   // "Stopped projects"; inside each, running sessions first, then stopped, each in
   // stored order. Only the view: `instances` stays in stored order, which drags
   // change, so a project whose last session stops comes back to its place.
-  const grouped = projectGroups(instances, unreadCounts, fold, selectedId);
   const { listOrder } = grouped;
 
   // Cmd+1…9 and the digits shown while Cmd is held, and Option+Shift+Up/Down;
@@ -194,8 +201,8 @@ export function ContactList({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const hotkeyIds = hotkeyTargets(grouped.visibleRows.map((id) => ({ id })));
   // For the key listener, subscribed once.
-  const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, selectedId, onSelect });
-  hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, selectedId, onSelect };
+  const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, selectedId, onOpenSession });
+  hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, selectedId, onOpenSession };
 
   // Before the folded return: the keys still switch with the list folded away.
   useEffect(
@@ -205,20 +212,14 @@ export function ContactList({
         unreadTarget: (step) => {
           const { listOrder: order, unreadCounts: unread, selectedId: current } =
             hotkeyRef.current;
-          // Every session in list order, folded ones too. Opening what folds the
-          // target away is T-1410's; until then its header marks it.
+          // Every session in list order, folded ones too: App opens what folds the
+          // target away.
           return nextUnread(order, unread, current, step);
         },
-        select: (id) => {
-          hotkeyRef.current.onSelect(id);
-          // A click on a row takes focus out of the terminal, a key doesn't: the
-          // hidden terminal of the contact being left would get what is typed
-          // next. So the shown one takes focus, once React has drawn it.
-          if (document.activeElement instanceof HTMLElement) {
-            document.activeElement.blur();
-          }
-          requestAnimationFrame(() => getTerminal(id)?.focus());
-        },
+        // A click on a row takes focus out of the terminal, a key doesn't: the
+        // hidden terminal of the contact being left would get what is typed next.
+        // So App gives the shown one the focus once React has drawn it.
+        select: (id, by) => hotkeyRef.current.onOpenSession(id, by),
         showHints: setShowHotkeys,
         paused: () => document.querySelector(".dialog-overlay") !== null,
       }),
@@ -280,12 +281,10 @@ export function ContactList({
     }
   };
 
-  // A fresh session in that folder, no dialog. Shown once it is in: a folded project
-  // opens for it (revealSession), as for a session selected by a jump.
+  // A fresh session in that folder, no dialog. App shows it and opens its project if
+  // folded, as for any new session.
   const startNewSession = (cwd: string, backend: BackendName) => {
-    void onNewSession(cwd, backend).then((added) => {
-      if (added) void updateFold((f) => revealSession(f, [...instances, added], added.id));
-    });
+    void onNewSession(cwd, backend);
   };
 
   const newSessionItems = (cwd: string, project?: string): ContextMenuItem[] =>
@@ -319,15 +318,14 @@ export function ContactList({
   const noted = new Set(instances.filter((i) => i.note).map((i) => i.id));
 
   // The "N notes" line: the next noted session after the shown one, in list order,
-  // folded ones too (opening their folds is T-1410's). Takes the focus to its
-  // terminal, as the unread keys do; an Enter held on the line would repeat into it,
-  // so its repeats are swallowed.
+  // folded ones too; App opens what folds it away and gives its terminal the focus,
+  // as for the unread keys. An Enter held on the line would repeat into it, so its
+  // repeats are swallowed.
   const openNextNoted = () => {
     const id = nextNoted(listOrder, noted, selectedId);
     if (!id) return;
-    onSelect(id);
     swallowHeldKeyRepeats(window);
-    requestAnimationFrame(() => getTerminal(id)?.focus());
+    onOpenSession(id, "notes");
   };
 
   const startDrag = (e: React.DragEvent, next: Drag, payload: string) => {

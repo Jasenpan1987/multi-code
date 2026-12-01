@@ -14,8 +14,8 @@ import { NoteDialog } from "./components/NoteDialog";
 import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
-import { aliveFirst } from "../shared/reorder";
-import { newContactIndex } from "../shared/projectGroups";
+import { newContactIndex, projectGroups } from "../shared/projectGroups";
+import { foldForSelect, type SelectSource } from "./components/sessionJump";
 import {
   applyBriefUpdate,
   isReadableBrief,
@@ -49,6 +49,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { VersionBadge } from "./components/VersionBadge";
 import { useNotifications } from "./hooks/useNotifications";
 import { useFileDrop } from "./hooks/useFileDrop";
+import { useSidebarFold } from "./hooks/useSidebarFold";
 import { ThemeContext } from "./hooks/useTheme";
 import { playMessageSound, playCoughSound, stopMessageSound } from "./audio/sounds";
 import {
@@ -88,6 +89,10 @@ export function App() {
   const [unreadCounts, setUnreadCounts] = useState<Map<string, number>>(
     new Map()
   );
+  // The sidebar's project folds (epic projects), kept by main across restarts. Here
+  // rather than in the sidebar, because sessions get selected from here too (the
+  // bars, New's Go to it, a new session) and those open what folds them away.
+  const { fold, updateFold } = useSidebarFold();
   const [expandedByInstance, setExpandedByInstance] = useState<
     Map<string, string>
   >(new Map());
@@ -495,16 +500,30 @@ export function App() {
     [markRead]
   );
 
-  // The bar's title: show that session, as a click on its contact does. The bar's
-  // buttons leave focus where it was, which may be the hidden terminal of the session
-  // being left, so the shown one takes it once React has drawn it.
-  const handleOpenFromBar = useCallback(
-    (id: string) => {
+  // Show a session selected by anything but a click on its row: a bar's title, New's
+  // Go to it, the unread keys and digits, the "N notes" line. What folds it away in
+  // the sidebar opens first, for the sources that need it (sessionJump), so its row
+  // is drawn when it is shown. These leave focus where it was, which may be the
+  // hidden terminal of the session being left, so the shown one takes it once React
+  // has drawn it.
+  const openSession = useCallback(
+    async (id: string, source: SelectSource) => {
+      await updateFold((f) => foldForSelect(f, instancesRef.current, id, source));
       handleSelect(id);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       requestAnimationFrame(() => getTerminal(id)?.focus());
     },
-    [handleSelect]
+    [handleSelect, updateFold]
+  );
+
+  // A new contact the builder will see: its project opens if folded (sessionJump,
+  // "new"). `added` may not be in `instances` yet, so it is passed in.
+  const revealNew = useCallback(
+    (added: Instance) => {
+      const items = [...instancesRef.current.filter((i) => i.id !== added.id), added];
+      void updateFold((f) => foldForSelect(f, items, added.id, "new"));
+    },
+    [updateFold]
   );
 
   // The bar's "Got it", or a Finished brief played to the end on it (secretary-bar
@@ -538,10 +557,11 @@ export function App() {
       );
       setInstances((prev) => withNewContact(prev, instance));
       setSelectedId(instance.id);
+      revealNew(instance);
       setDialogOpen(false);
       playCoughSound();
     },
-    []
+    [revealNew]
   );
 
   // Drag-to-reorder. Only the intent is sent; the main process owns the order (it is
@@ -573,6 +593,7 @@ export function App() {
         const instance = await window.electronAPI.newSessionInProject(cwd, backend);
         setInstances((prev) => withNewContact(prev, instance));
         setSelectedId(instance.id);
+        revealNew(instance);
         playCoughSound();
         return instance;
       } catch (err) {
@@ -580,7 +601,7 @@ export function App() {
         return null;
       }
     },
-    []
+    [revealNew]
   );
 
   const handleStart = useCallback(async (id: string) => {
@@ -631,12 +652,16 @@ export function App() {
         selectedIdRef.current === shownBefore &&
         selectionMovesRef.current === movesBefore &&
         !composeOpenRef.current;
-      if (stayed) setSelectedId(instance.id);
+      // Shown, and its project opened, only if the builder is still where they were.
+      if (stayed) {
+        setSelectedId(instance.id);
+        revealNew(instance);
+      }
       playCoughSound();
     } catch (err) {
       window.alert(ipcErrorMessage(err) || "Could not duplicate the session.");
     }
-  }, []);
+  }, [revealNew]);
 
   const handleRename = useCallback(async (id: string, name: string) => {
     const renamed = await window.electronAPI.setAlias(id, name);
@@ -780,13 +805,18 @@ export function App() {
   const noteEditInstance = noteEditId
     ? instances.find((i) => i.id === noteEditId)
     : null;
-  // In the order the list draws. A contact drops out once its note is cleared, and
-  // the bar goes when none is left.
-  const startupNotes = aliveFirst(instances).flatMap((inst) =>
-    startupNoteIds.has(inst.id) && inst.note
-      ? [{ id: inst.id, name: inst.name, note: inst.note }]
-      : []
-  );
+  // The sidebar's list, grouped by project folder (shared/projectGroups.ts): what it
+  // draws, and the order the keys and bars walk.
+  const grouped = projectGroups(instances, unreadCounts, fold, selectedId);
+  // In the sidebar's list order, folded sessions too. A contact drops out once its
+  // note is cleared, and the bar goes when none is left.
+  const instanceById = new Map(instances.map((inst) => [inst.id, inst]));
+  const startupNotes = grouped.listOrder.flatMap((id) => {
+    const inst = instanceById.get(id);
+    return inst && startupNoteIds.has(id) && inst.note
+      ? [{ id, name: inst.name, note: inst.note }]
+      : [];
+  });
 
   // Files dragged onto the window go into the selected contact's project (epic
   // file-drop): through the picker while the project has no default folder, else
@@ -1011,7 +1041,7 @@ export function App() {
         <SecretaryBar
           briefs={briefs}
           instances={instances}
-          onOpenSession={handleOpenFromBar}
+          onOpenSession={(id) => void openSession(id, "secretary")}
           onRead={handleBriefRead}
         />
       ) : null}
@@ -1021,7 +1051,7 @@ export function App() {
           onOpen={(id) => {
             // An Enter held on the item would repeat into the session's terminal.
             swallowHeldKeyRepeats(window);
-            handleOpenFromBar(id);
+            void openSession(id, "startup-notes");
           }}
           onClose={() => setStartupNoteIds(new Set())}
         />
@@ -1029,9 +1059,12 @@ export function App() {
       <div className="app-body">
         <ContactList
           instances={instances}
+          grouped={grouped}
+          updateFold={updateFold}
           selectedId={selectedId}
           unreadCounts={unreadCounts}
           onSelect={handleSelect}
+          onOpenSession={openSession}
           onNew={() => setDialogOpen(true)}
           onMove={handleMove}
           onMoveProject={handleMoveProject}
@@ -1363,7 +1396,7 @@ export function App() {
         onSubmit={handleNewInstance}
         onGoTo={(id) => {
           setDialogOpen(false);
-          handleOpenFromBar(id);
+          void openSession(id, "go-to");
         }}
       />
 

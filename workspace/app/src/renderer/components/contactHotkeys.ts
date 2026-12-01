@@ -88,7 +88,9 @@ export interface HotkeyHandlers {
   // The contact Option+Shift+Down (1) or Up (-1) shows, or null; see nextUnread.
   // Read at each key press too.
   unreadTarget: (step: 1 | -1) => string | null;
-  select: (id: string) => void;
+  // Which key chose it: a digit only picks a row in sight, an unread key can pick one
+  // folded away, which the caller opens (sessionJump).
+  select: (id: string, by: "digit" | "unread") => void;
   showHints: (shown: boolean) => void;
   // True while a modal dialog is open. Its keys are its own, and a switch would
   // put focus in the terminal behind it, where the next keys reach the CLI.
@@ -124,7 +126,7 @@ export function listenForContactHotkeys(
       e.preventDefault();
       e.stopPropagation();
       const id = handlers.unreadTarget(step);
-      if (id) handlers.select(id);
+      if (id) handlers.select(id, "unread");
       return;
     }
     const digit = hotkeyDigit(e);
@@ -137,7 +139,7 @@ export function listenForContactHotkeys(
     e.stopPropagation();
     // Held Cmd keeps the digits up, so a second digit can follow.
     const id = handlers.targets()[digit - 1];
-    if (id) handlers.select(id);
+    if (id) handlers.select(id, "digit");
   };
   const onKeyUp = (event: Event) => {
     if ((event as KeyboardEvent).key === "Meta") hide();
