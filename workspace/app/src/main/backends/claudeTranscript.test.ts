@@ -11,6 +11,7 @@ import {
   claudeTranscriptEntries,
   claudeTurnEntries,
   readBuilderTurn,
+  readClaudeFirstMessage,
   readClaudeRecentTurns,
   typedText,
 } from "./claudeTranscript";
@@ -592,5 +593,126 @@ describe("claudeTurnEntries", () => {
       { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", input: { command: "ls" } }] } },
     ]);
     expect(entries).toEqual([{ kind: "tool", tool: "Bash", text: "ls" }]);
+  });
+});
+
+// The first message the sidebar shows for a session still named after its folder
+// (epic projects, T-1408), read from the transcript's start.
+describe("readClaudeFirstMessage", () => {
+  const withFile = (content: string | Buffer, read: (file: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicode-first-"));
+    const file = path.join(dir, "s.jsonl");
+    fs.writeFileSync(file, content);
+    try {
+      read(file);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const jsonl = (rows: unknown[]) => lines(rows).join("\n") + "\n";
+  // A command of the builder's that prompts the agent: its row, then the prompt the CLI
+  // hands the agent as the row's `isMeta` child (2.1.308's layout, as in the fixture).
+  const work = (s: ReturnType<typeof cliSession>, id: string, args: string) => {
+    s.user(id, `<command-message>omt:work</command-message>\n<command-name>/omt:work</command-name>\n<command-args>${args}</command-args>`);
+    s.user(`${id}-prompt`, [{ type: "text", text: "# Work\n\nPick up the task named in the arguments." }], { isMeta: true });
+  };
+
+  it("finds the first typed message past the bookkeeping rows and the /clear a session opens with", () => {
+    expect(readClaudeFirstMessage(FIXTURE)).toBe("Add a login endpoint");
+  });
+
+  it("passes over what the builder didn't type to the agent", () => {
+    const s = cliSession();
+    s.command("model", "model");
+    s.system("model-out", "local_command", "<local-command-stdout>Set model to opus</local-command-stdout>");
+    s.system("token", "informational", "Unknown command: /token");
+    s.user("bash", "<bash-input>git status</bash-input>");
+    s.user("bash-out", "<bash-stdout>nothing to commit</bash-stdout><bash-stderr></bash-stderr>");
+    s.user("note", "[Image: original 2400x1600, displayed at 2000x1333.]", { isMeta: true });
+    s.user("image", [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }]);
+    s.user("stop", "[Request interrupted by user]");
+    s.user("typed", [
+      { type: "text", text: "  [Image #1] why is the\n  refund button grey?  " },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+    ]);
+    s.user("later", "and the next one");
+    withFile(jsonl(s.rows), (file) => {
+      expect(readClaudeFirstMessage(file)).toBe("[Image #1] why is the\n  refund button grey?");
+    });
+  });
+
+  it("takes a command of the builder's that prompted the agent, as its command line", () => {
+    const s = cliSession();
+    s.command("clear", "clear");
+    s.system("clear-out", "local_command", "<local-command-stdout></local-command-stdout>");
+    work(s, "work", "T-1");
+    s.user("typed", "also check the tests");
+    const text = jsonl(s.rows);
+    // Where the command's row ends and its prompt's begins (all ASCII: bytes are chars).
+    const commandEnd = text.indexOf("\n", text.indexOf("/omt:work</command-name>")) + 1;
+    withFile(text, (file) => {
+      expect(readClaudeFirstMessage(file)).toBe("/omt:work T-1");
+      // A window that ends at the command, or inside its prompt's row, widens rather than
+      // take the command for a local one.
+      for (const startBytes of [1, commandEnd, commandEnd + 10]) {
+        expect(readClaudeFirstMessage(file, { startBytes, maxBytes: 1 << 20 })).toBe("/omt:work T-1");
+      }
+    });
+  });
+
+  it("is none yet for a session holding only local commands, or a command whose prompt isn't written", () => {
+    const s = cliSession();
+    s.command("clear", "clear");
+    s.system("clear-out", "local_command", "<local-command-stdout></local-command-stdout>");
+    s.command("context", "context");
+    s.system("context-out", "local_command", "<local-command-stdout>12k tokens</local-command-stdout>");
+    withFile(jsonl(s.rows), (file) => expect(readClaudeFirstMessage(file)).toBe(""));
+
+    s.user("work", "<command-name>/omt:work</command-name>\n<command-args>T-2</command-args>");
+    withFile(jsonl(s.rows), (file) => expect(readClaudeFirstMessage(file)).toBe(""));
+  });
+
+  it("is none yet for an empty file, and skips a row still being written", () => {
+    withFile("", (file) => expect(readClaudeFirstMessage(file)).toBe(""));
+    const half = JSON.stringify(typed("still being writ")).slice(0, -20);
+    withFile(`${JSON.stringify({ type: "mode", mode: "default" })}\n${half}`, (file) =>
+      expect(readClaudeFirstMessage(file)).toBe("")
+    );
+  });
+
+  it("widens past a first row bigger than the window, up to the cap", () => {
+    const s = cliSession();
+    s.user("typed", [
+      { type: "text", text: "what is wrong in these?" },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(300_000) } },
+    ]);
+    withFile(jsonl(s.rows), (file) => {
+      expect(readClaudeFirstMessage(file, { startBytes: 1024, maxBytes: 1 << 20 })).toBe("what is wrong in these?");
+      // Past the cap it settles for none.
+      expect(readClaudeFirstMessage(file, { startBytes: 1024, maxBytes: 64 << 10 })).toBe("");
+    });
+  });
+
+  it("reads the file's start only", () => {
+    const s = cliSession();
+    s.user("typed", "Add a login endpoint");
+    for (let i = 0; i < 2000; i++) s.assistant(`a${i}`, `step ${i} ${"z".repeat(1000)}`);
+    withFile(jsonl(s.rows), (file) => {
+      expect(fs.statSync(file).size).toBeGreaterThan(2 << 20);
+      const reads = vi.spyOn(fs, "readSync");
+      try {
+        expect(readClaudeFirstMessage(file)).toBe("Add a login endpoint");
+        expect(reads).toHaveBeenCalled();
+        // readSync(fd, buffer, offset, length, position): the bytes asked for.
+        const bytes = reads.mock.calls.reduce((sum, call) => sum + Number((call as unknown[])[3]), 0);
+        expect(bytes).toBeLessThanOrEqual(64 << 10);
+      } finally {
+        reads.mockRestore();
+      }
+    });
+  });
+
+  it("is null for a file that can't be read", () => {
+    expect(readClaudeFirstMessage(path.join(os.tmpdir(), "multicode-no-such-dir", "x.jsonl"))).toBeNull();
   });
 });

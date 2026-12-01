@@ -29,6 +29,7 @@ import {
   readOpencodeBuilderTurn,
   readOpencodeContextUsage,
   readOpencodeContextWindow,
+  readOpencodeFirstMessage,
   readOpencodeRecentTurns,
   stripJsonc,
   summarizeOpencodeTool,
@@ -1105,6 +1106,55 @@ describe("readOpencodeBuilderTurn", () => {
   it("is null for an unknown session or an unreadable database", () => {
     expect(readOpencodeBuilderTurn("ses_gone", dbFile)).toBeNull();
     expect(readOpencodeBuilderTurn("ses_native", MISSING())).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- first message
+
+describe("readOpencodeFirstMessage", () => {
+  it("is the first typed message, past OpenCode's own rows, with an image on it or not", () => {
+    expect(readOpencodeFirstMessage("ses_native", dbFile)).toBe("fix the build");
+    expect(readOpencodeFirstMessage("ses_legacy", dbFile)).toBe("migrate this");
+  });
+
+  it("is the first, not the latest", () => {
+    expect(readOpencodeFirstMessage("ses_many_typed", dbFile)).toBe("one");
+  });
+
+  it("passes over an image sent without text", () => {
+    const own = path.join(dir, "first-image.db");
+    buildDb(own, [
+      {
+        id: "ses_image_first",
+        directory: "/repo/f",
+        updated: 1,
+        rows: [user("  ", { files: [IMAGE] }), assistant([text("A cat.")]), user("  and this one?\n")],
+      },
+    ]);
+    expect(readOpencodeFirstMessage("ses_image_first", own)).toBe("and this one?");
+  });
+
+  it("passes over a row that isn't valid JSON", () => {
+    const own = path.join(dir, "first-garbled.db");
+    buildDb(own, [
+      {
+        id: "ses_garbled_first",
+        directory: "/repo/f",
+        updated: 1,
+        rows: [{ type: "user", data: "{broken" }, user("after the broken one")],
+      },
+    ]);
+    expect(readOpencodeFirstMessage("ses_garbled_first", own)).toBe("after the broken one");
+  });
+
+  it("is none yet for a session with nothing typed, or no rows at all", () => {
+    expect(readOpencodeFirstMessage("ses_untyped", dbFile)).toBe("");
+    // A session `--session <id>` named that has had no prompt: no record of it yet.
+    expect(readOpencodeFirstMessage("ses_gone", dbFile)).toBe("");
+  });
+
+  it("is null for a database that can't be read", () => {
+    expect(readOpencodeFirstMessage("ses_native", MISSING())).toBeNull();
   });
 });
 

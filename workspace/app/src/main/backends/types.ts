@@ -339,6 +339,18 @@ export interface Backend {
   readBuilderTurn(sessionId: string): Promise<BuilderTurn | null>;
 
   /**
+   * The first message to the agent in this session, trimmed, for the sidebar row of a
+   * contact still named after its folder (epic projects, Story B2). Only what the
+   * builder typed counts, or (Claude) a command of theirs that prompted the agent;
+   * never a command the CLI ran itself or text it added to the conversation.
+   *
+   * "" when the session has none yet (no prompt, or no record of the session at all);
+   * null when it can't be read. Reads only as far as that message, never a whole
+   * transcript.
+   */
+  readFirstMessage(sessionId: string): string | null;
+
+  /**
    * How full this session's context window is, from the newest assistant turn.
    *
    * Returns null when the session has no assistant turn yet, or can't be read.

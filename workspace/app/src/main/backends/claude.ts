@@ -9,7 +9,7 @@ import type {
   SpawnOptions,
 } from "./types";
 import { ClaudeHookAttention, ClaudeWorkingWatch } from "./claudeHooks";
-import { readBuilderTurn, readClaudeRecentTurns } from "./claudeTranscript";
+import { readBuilderTurn, readClaudeFirstMessage, readClaudeRecentTurns } from "./claudeTranscript";
 import { noTurns } from "./recentTurns";
 import type { ContextUsage } from "../../shared/types";
 import { resolvePath } from "./resolvePath";
@@ -505,6 +505,13 @@ export const claudeBackend: Backend = {
   async readBuilderTurn(sessionId) {
     const jsonlPath = findJsonlBySessionId(sessionId);
     return jsonlPath ? readBuilderTurn(jsonlPath) : null;
+  },
+
+  // No transcript yet is a session before its first prompt: the CLI writes the file
+  // with it (or, after `/clear`, with the command it opens with).
+  readFirstMessage(sessionId) {
+    const jsonlPath = findJsonlBySessionId(sessionId);
+    return jsonlPath ? readClaudeFirstMessage(jsonlPath) : "";
   },
 
   readContextUsage(sessionId): ContextUsage | "compacted" | null {

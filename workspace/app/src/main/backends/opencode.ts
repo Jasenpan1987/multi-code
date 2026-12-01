@@ -21,6 +21,7 @@ import {
   latestRootSession,
   readOpencodeBuilderTurn,
   readOpencodeContextUsage,
+  readOpencodeFirstMessage,
   readOpencodeRecentTurns,
 } from "./opencodeDb";
 import { getOpencodeService, registrationPath } from "./opencodeService";
@@ -370,6 +371,10 @@ export const opencodeBackend: Backend = {
 
   async readBuilderTurn(sessionId) {
     return readOpencodeBuilderTurn(sessionId);
+  },
+
+  readFirstMessage(sessionId) {
+    return readOpencodeFirstMessage(sessionId);
   },
 
   readContextUsage(sessionId) {
