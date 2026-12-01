@@ -207,6 +207,10 @@ export interface Instance {
   startError?: string;
   // The builder's note on this contact, until they click Got it.
   note?: SessionNote;
+  // The first message the builder typed in its current session, one line, for a
+  // sidebar row still named after its folder (epic projects). Absent when there is
+  // none yet or it can't be read; never sent to the phone.
+  firstMessage?: string;
 }
 
 export type AlertsDegradedReason = "hooks" | "plugin" | "service";

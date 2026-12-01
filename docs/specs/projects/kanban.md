@@ -185,7 +185,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1406: Fold state, project moves, and where a new session goes
 - **Type:** data
-- **Status:** in-progress (worktree ../multi-code-t1406)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B1, B3, B4
 - **Description:** Main process. Keep the fold state in `settings.json` across restarts:
   folded projects (by `cwd`), projects whose stopped sessions are shown, and whether Stopped
@@ -206,7 +206,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1407: The grouped sidebar
 - **Type:** feature
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1407)
 - **Story:** B1, B2, B3
 - **Description:** `ContactList.tsx` draws T-1405's groups instead of `aliveFirst`'s single
   list. Project header: chevron, the folder's name; a click folds or unfolds; folded, it
@@ -229,7 +229,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1408: A never-renamed session shows its first message
 - **Type:** data
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1408)
 - **Story:** B2
 - **Description:** For a contact whose name is still its folder's name, main reads the
   first message the builder typed in its current session (Claude: the transcript's first
@@ -315,3 +315,7 @@ a `+` per project, and the keys working across projects.
 - 2026-12-02: T-1401 done (28 tests; GPT review + supervisor: no reads inside macOS-protected
   folders, `~/Library` hidden at home, no trimming in main). The order check on the builder's
   real folders is left to the builder (the permission check refused it). T-1403 started.
+- 2026-12-02: T-1406 done (GPT review: save before using a new order, atomic settings.json).
+  Merged with T-1401 by hand (both settings fields kept). `Instance.firstMessage` added on
+  `projects` as the contract between T-1407 and T-1408. T-1407 (then T-1409, T-1410, same
+  agent: they share ContactList.tsx) and T-1408 (main part) started.
