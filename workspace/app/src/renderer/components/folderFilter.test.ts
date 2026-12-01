@@ -130,6 +130,23 @@ describe("filterFolders", () => {
     expect(marked("Acme-Reports", result.items[0].marks)).toBe("Rep");
   });
 
+  it("folds each letter the same in a name as typed, whatever is next to it", () => {
+    // On the whole name toLowerCase makes the final Σ a ς, but a typed Σ a σ.
+    for (const filter of ["Σ", "σ", "ΟΣ", "οσ-t"]) {
+      const result = filterFolders([folder("ΟΣ-tools"), folder("other")], filter);
+      expect(names(result.items)).toEqual(["ΟΣ-tools"]);
+      expect(result.lettersInOrder).toBe(false);
+    }
+    expect(filterFolders([folder("ΟΣ-tools")], "Σ").items[0].marks).toEqual([[1, 2]]);
+  });
+
+  it("keeps marks on the real letters when one would grow in lower case", () => {
+    // "İ" lower-cases to two code units; folded alone it is left as it is.
+    const result = filterFolders([folder("İstanbul-notes")], "notes");
+    expect(result.items[0].marks).toEqual([[9, 14]]);
+    expect(marked("İstanbul-notes", result.items[0].marks)).toBe("notes");
+  });
+
   it("needs every word, in any order, and ignores the spaces around them", () => {
     for (const filter of ["api pay", "pay api", "  api   pay  "]) {
       const result = filterFolders(WORK, filter);
@@ -293,9 +310,9 @@ describe("readQuery", () => {
     expect(read("~/code/work/api pay")).toEqual({ folder: "/Users/dev/code/work", filter: "api pay", isPath: true });
   });
 
-  it("reads ~name as that user's home, beside ours", () => {
-    expect(read("~sam/code/x")).toEqual({ folder: "/Users/sam/code", filter: "x", isPath: true });
-    expect(read("~sa")).toEqual({ folder: "/Users", filter: "sa", isPath: true });
+  it("reads only ~ and ~/ as home: ~name is plain text", () => {
+    expect(read("~sa")).toEqual({ folder: "/x/repo", filter: "~sa", isPath: false });
+    expect(read("~sam/code/x")).toEqual({ folder: "/x/repo/~sam/code", filter: "x", isPath: true });
   });
 
   it("filters the current folder with anything else", () => {

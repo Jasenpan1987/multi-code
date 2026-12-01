@@ -35,16 +35,24 @@ export const LETTERS_IN_ORDER_MAX = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Case folding that keeps every index in place, so marks found in the folded name
-// point at the same letters of the real one. toLowerCase alone can make a string
-// longer ("İ" becomes two code units); such a letter is left as it is.
+// Case folding one letter at a time, so a letter folds the same in a name as in
+// the typed text: on a whole string toLowerCase looks at neighbours, and the "Σ"
+// ending "ΟΣ" becomes "ς" while a typed "Σ" becomes "σ". Every index stays in place,
+// so marks found in the folded name point at the same letters of the real one; a
+// letter that would grow ("İ" becomes two code units) is left as it is.
 function fold(text: string): string {
-  const lower = text.toLowerCase();
-  if (lower.length === text.length) return lower;
+  // Σ is the only letter toLowerCase folds by its neighbours, and none folds
+  // shorter (checked over every code point, 2026-12-02). So without a Σ, and when
+  // no letter grew, the whole string folds as its letters do, at a fraction of the
+  // cost: a toLowerCase per letter put 500 non-ASCII names past 2 ms.
+  if (!text.includes("Σ")) {
+    const lower = text.toLowerCase();
+    if (lower.length === text.length) return lower;
+  }
   let out = "";
   for (const ch of text) {
-    const l = ch.toLowerCase();
-    out += l.length === ch.length ? l : ch;
+    const lower = ch.toLowerCase();
+    out += lower.length === ch.length ? lower : ch;
   }
   return out;
 }
@@ -271,10 +279,14 @@ function normalizeFolder(path: string): string {
  * How the Project box reads: a path or a filter. `currentFolder` and `home` are absolute.
  * Returns the absolute folder to list and the filter to apply to it.
  *
- * Text starting with "~" or "/", or holding a "/", is a path: the folder is what
- * comes before its last "/" ("~" alone is the home folder) and the filter what
- * comes after. A path not starting with "~" or "/" is read from `currentFolder`.
- * Anything else filters `currentFolder` as typed.
+ * "~", or text holding a "/", is a path: the folder is what comes before its last
+ * "/" ("~" alone is the home folder) and the filter what comes after. "~/" starts
+ * from `home`, "/" from the root, and anything else from `currentFolder`. Other
+ * text filters `currentFolder` as typed.
+ *
+ * Only "~" and "~/" mean the home folder. "~name" is not read as another user's
+ * home: theirs need not sit beside ours, and guessing would list the wrong folder.
+ * It is plain text like any other.
  */
 export function readQuery(
   query: string,
@@ -283,14 +295,12 @@ export function readQuery(
 ): { folder: string; filter: string; isPath: boolean } {
   // A pasted path often comes with a space or a newline around it.
   const text = query.trim();
-  if (!text.startsWith("~") && !text.includes("/")) {
+  if (text !== "~" && !text.includes("/")) {
     return { folder: currentFolder, filter: query, isPath: false };
   }
   let full: string;
   if (text === "~") full = `${home}/`;
   else if (text.startsWith("~/")) full = home + text.slice(1);
-  // "~name" is that user's home, as in a shell; on a Mac it sits beside ours.
-  else if (text.startsWith("~")) full = `${home}/../${text.slice(1)}`;
   else if (text.startsWith("/")) full = text;
   else full = `${currentFolder}/${text}`;
   const cut = full.lastIndexOf("/");
