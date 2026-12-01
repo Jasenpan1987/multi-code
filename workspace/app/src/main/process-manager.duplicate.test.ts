@@ -122,7 +122,7 @@ describe("createInstance", () => {
 });
 
 describe("duplicateInstance", () => {
-  it("adds a contact on the same project, in a fresh session, at the top", () => {
+  it("adds a contact on the same project, in a fresh session, at the top of the project", () => {
     const manager = new ProcessManager();
     const first = manager.createInstance(CWD, "Billing");
     const other = manager.createInstance("/Users/x/code/other");
@@ -132,9 +132,9 @@ describe("duplicateInstance", () => {
     expect(copy.backend).toBe(first.backend);
     expect(copy.status).toBe("running");
     expect(state.spawns.at(-1)?.session).toEqual({ kind: "fresh" });
-    expect(manager.listInstances().map((i) => i.id)).toEqual([copy.id, other.id, first.id]);
+    expect(manager.listInstances().map((i) => i.id)).toEqual([other.id, copy.id, first.id]);
     // Saved in that order too: contacts.json is the list's layout.
-    expect(state.saved.map((c) => c.id)).toEqual([copy.id, other.id, first.id]);
+    expect(state.saved.map((c) => c.id)).toEqual([other.id, copy.id, first.id]);
   });
 
   it("names the copy with the first free number", () => {

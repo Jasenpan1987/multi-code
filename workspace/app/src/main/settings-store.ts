@@ -3,6 +3,8 @@ import path from "path";
 import { app } from "electron";
 
 import type { SecretarySettings, SpeechKeyChange } from "../shared/types";
+import { EMPTY_FOLD } from "../shared/projectGroups";
+import type { FoldState } from "../shared/projectGroups";
 import { normalizeServerUrl, serverOrigin } from "./secretary/speech";
 import type { SpeechServer } from "./secretary/speech";
 
@@ -25,6 +27,8 @@ export interface Settings {
   // The folder the last project was picked from (New dialog's browser or Browse…),
   // where the browser and the pickers start next; null before the first pick.
   lastPickedParent: string | null;
+  // The sidebar's folds (epic projects); see "Sidebar folds" below.
+  sidebarFold: FoldState;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -34,6 +38,7 @@ const DEFAULT_SETTINGS: Settings = {
   speechServerUrl: "",
   dropFolders: {},
   lastPickedParent: null,
+  sidebarFold: EMPTY_FOLD,
 };
 
 const SETTINGS_PATH = path.join(app.getPath("userData"), "settings.json");
@@ -78,6 +83,7 @@ export function loadSettings(): Settings {
           typeof data?.lastPickedParent === "string" && path.isAbsolute(data.lastPickedParent)
             ? data.lastPickedParent
             : null,
+        sidebarFold: foldStateOf(data?.sidebarFold) ?? EMPTY_FOLD,
       };
     }
   } catch {
@@ -92,7 +98,32 @@ export function saveSettings(settings: Settings) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2));
+  // Through a file beside it and a rename, as contacts.json is (store.ts), so a
+  // write cut short (a full disk, a kill) leaves the old settings whole: a torn
+  // settings.json loads as all defaults, the phone link and every drop folder with
+  // them. The sidebar's folds write it on every click, so this is no rare write.
+  // Named by process, so two apps on one userData (see CLAUDE.md, Data Storage)
+  // never rename each other's half-written file into place; within a process saves
+  // don't overlap, being synchronous.
+  const tmp = `${SETTINGS_PATH}.${process.pid}.tmp`;
+  // The new file takes the old one's mode, as writing over it in place did: a
+  // builder who made it owner-only keeps it so.
+  const mode = fs.statSync(SETTINGS_PATH, { throwIfNoEntry: false })?.mode ?? 0o644;
+  try {
+    // A leftover from a crash would keep its own mode through the write.
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), { mode: mode & 0o777 });
+    fs.renameSync(tmp, SETTINGS_PATH);
+  } catch (err) {
+    // What didn't go in leaves nothing behind. The caller hears why the save
+    // failed, not why the tidying did.
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // Nothing more to do: the disk refuses writes by now.
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +169,46 @@ export function setLastPickedParent(folder: string): void {
   const current = loadSettings();
   if (current.lastPickedParent === folder) return;
   saveSettings({ ...current, lastPickedParent: folder });
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar folds (epic projects)
+// ---------------------------------------------------------------------------
+
+// What the builder folded and opened in the grouped sidebar, kept across restarts.
+// Main only keeps it: the renderer decides what folds and sends the whole state.
+// A project removed while folded stays listed; it costs one path, and folding is
+// by folder, so the same folder used again comes back as the builder left it.
+
+// The fold state in `value`, or null when it isn't an object at all. Inside one,
+// a list that isn't an array is empty, entries that aren't non-empty strings are
+// dropped and repeats kept once; only a real true opens "Stopped projects".
+function foldStateOf(value: unknown): FoldState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const fold = value as Record<string, unknown>;
+  const folders = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((v): v is string => typeof v === "string" && v !== ""))]
+      : [];
+  return {
+    folded: folders(fold.folded),
+    stoppedShown: folders(fold.stoppedShown),
+    stoppedProjectsOpen: fold.stoppedProjectsOpen === true,
+  };
+}
+
+export function loadSidebarFold(): FoldState {
+  return loadSettings().sidebarFold;
+}
+
+// Replaces the whole fold state and returns what was saved, merged into the file so
+// every other setting stays as it was. Throws on something that isn't a fold state
+// at all, saving nothing, rather than wiping the builder's folds.
+export function setSidebarFold(fold: unknown): FoldState {
+  const next = foldStateOf(fold);
+  if (!next) throw new TypeError("fold state must be an object");
+  saveSettings({ ...loadSettings(), sidebarFold: next });
+  return next;
 }
 
 // ---------------------------------------------------------------------------

@@ -2,11 +2,14 @@
 // and the speech key lives only in its own 0600 file. Whatever the renderer gets
 // back (settings-get and every secretary:* reply) must not contain the key.
 // Each project's default drop folder rides in the same file.
+// So does the sidebar's fold state (epic projects), which writes the file on every
+// click, so the file is written through a temp file and a rename.
 
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { EMPTY_FOLD } from "../shared/projectGroups";
 
 // A space on purpose, like the real "Application Support".
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "multicode settings-"));
@@ -24,6 +27,8 @@ const {
   setSpeechServer,
   loadDropFolder,
   setDropFolder,
+  loadSidebarFold,
+  setSidebarFold,
 } = await import("./settings-store");
 
 const settingsFile = path.join(userData, "settings.json");
@@ -49,6 +54,7 @@ describe("secretary settings", () => {
       speechServerUrl: "",
       dropFolders: {},
       lastPickedParent: null,
+      sidebarFold: EMPTY_FOLD,
     });
     expect(loadSecretarySettings()).toEqual({
       secretaryMode: false,
@@ -82,6 +88,7 @@ describe("secretary settings", () => {
       speechServerUrl: "",
       dropFolders: {},
       lastPickedParent: null,
+      sidebarFold: EMPTY_FOLD,
     });
   });
 });
@@ -165,6 +172,165 @@ describe("drop folders", () => {
   it("never let a caller's change reach the defaults", () => {
     loadSettings().dropFolders["/x"] = "/y";
     expect(loadSettings().dropFolders).toEqual({});
+  });
+});
+
+describe("sidebar folds", () => {
+  const FOLD = {
+    folded: ["/Users/me/code/shop", "/Users/me/code/api"],
+    stoppedShown: ["/Users/me/code/api"],
+    stoppedProjectsOpen: true,
+  };
+
+  it("default to nothing folded and Stopped projects closed, for an old settings.json too", () => {
+    expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+    fs.writeFileSync(settingsFile, JSON.stringify({ theme: "dark" }));
+    expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+    fs.writeFileSync(settingsFile, "{ not json");
+    expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+  });
+
+  it("survive a reload, next to the other settings", async () => {
+    saveSettings({ ...loadSettings(), theme: "sepia" });
+    setDropFolder("/Users/me/code/shop", "/Users/me/code/shop/inbox");
+    expect(setSidebarFold(FOLD)).toEqual(FOLD);
+
+    // A fresh module reads the file again, as the next launch does.
+    vi.resetModules();
+    const fresh = await import("./settings-store");
+    expect(fresh.loadSidebarFold()).toEqual(FOLD);
+    expect(fresh.loadSettings()).toMatchObject({
+      theme: "sepia",
+      dropFolders: { "/Users/me/code/shop": "/Users/me/code/shop/inbox" },
+    });
+    // And the other way: the theme handler's merge and a drop folder keep them.
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    setDropFolder("/Users/me/code/api", "/Users/me/Downloads");
+    expect(loadSidebarFold()).toEqual(FOLD);
+  });
+
+  it("fall back to the default when the field on disk is not an object", () => {
+    for (const bad of ["/x", 7, null, true, ["/Users/me/code/shop"]]) {
+      fs.writeFileSync(settingsFile, JSON.stringify({ sidebarFold: bad }));
+      expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+    }
+  });
+
+  it("keep only folder strings from disk, each once, and only a real true", () => {
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        sidebarFold: {
+          folded: ["/a", 3, "", null, { cwd: "/b" }, "/a", "/c"],
+          stoppedShown: "/a",
+          stoppedProjectsOpen: "yes",
+        },
+      })
+    );
+    expect(loadSidebarFold()).toEqual({
+      folded: ["/a", "/c"],
+      stoppedShown: [],
+      stoppedProjectsOpen: false,
+    });
+  });
+
+  it("set the whole state, cleaned the same way, and return what was saved", () => {
+    setSidebarFold(FOLD);
+    const saved = setSidebarFold({
+      folded: ["/a", 7, "/a"],
+      stoppedShown: null,
+      stoppedProjectsOpen: 1,
+    } as never);
+
+    expect(saved).toEqual({ folded: ["/a"], stoppedShown: [], stoppedProjectsOpen: false });
+    expect(JSON.parse(fs.readFileSync(settingsFile, "utf8")).sidebarFold).toEqual(saved);
+    expect(loadSidebarFold()).toEqual(saved);
+  });
+
+  it("refuse a set that is not a fold state at all, keeping the saved one", () => {
+    expect(() => setSidebarFold(null)).toThrow(TypeError);
+    expect(fs.existsSync(settingsFile)).toBe(false);
+
+    setSidebarFold(FOLD);
+    for (const bad of [undefined, "x", 7, ["/Users/me/code/shop"]]) {
+      expect(() => setSidebarFold(bad)).toThrow(TypeError);
+    }
+    expect(loadSidebarFold()).toEqual(FOLD);
+  });
+});
+
+describe("saveSettings", () => {
+  const leftovers = () => fs.readdirSync(userData).filter((f) => f.endsWith(".tmp"));
+  const onDisk = () => JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("writes what loadSettings reads back, and leaves no temporary file", () => {
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    setSidebarFold({ folded: ["/Users/me/code/shop"], stoppedShown: [], stoppedProjectsOpen: true });
+    expect(loadSettings()).toMatchObject({ theme: "dark", sidebarFold: { stoppedProjectsOpen: true } });
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("keeps the old file whole when the write fails partway", () => {
+    saveSettings({ ...loadSettings(), theme: "sepia", remoteEnabled: true });
+    setDropFolder("/Users/me/code/shop", "/Users/me/code/shop/inbox");
+    const before = onDisk();
+    const real = fs.writeFileSync;
+    vi.spyOn(fs, "writeFileSync").mockImplementation((file, data, ...rest) => {
+      // Half the bytes land, then the disk is full.
+      real(file, String(data).slice(0, 10), ...(rest as []));
+      throw new Error("ENOSPC: no space left on device");
+    });
+
+    expect(() =>
+      setSidebarFold({ folded: ["/Users/me/code/shop"], stoppedShown: [], stoppedProjectsOpen: false })
+    ).toThrow("ENOSPC");
+    vi.restoreAllMocks();
+    expect(onDisk()).toEqual(before);
+    expect(loadSettings()).toMatchObject({ theme: "sepia", remoteEnabled: true });
+    expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("keeps the old file whole when the rename fails, leaving nothing behind", () => {
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    const before = onDisk();
+    vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("EACCES");
+    });
+
+    expect(() => saveSettings({ ...loadSettings(), theme: "sepia" })).toThrow("EACCES");
+    vi.restoreAllMocks();
+    expect(onDisk()).toEqual(before);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("reports the save's own error when the tidying fails too", () => {
+    saveSettings(loadSettings());
+    vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("EACCES: rename");
+    });
+    const realRm = fs.rmSync;
+    let rmCalls = 0;
+    vi.spyOn(fs, "rmSync").mockImplementation((...args) => {
+      // The first call clears a leftover before the write; the second tidies up.
+      if (++rmCalls > 1) throw new Error("EROFS: rm");
+      realRm(...(args as Parameters<typeof fs.rmSync>));
+    });
+
+    expect(() => saveSettings({ ...loadSettings(), theme: "dark" })).toThrow("EACCES: rename");
+    vi.restoreAllMocks();
+    for (const f of leftovers()) fs.rmSync(path.join(userData, f));
+  });
+
+  it("keeps an owner-only file owner-only", () => {
+    saveSettings(loadSettings());
+    fs.chmodSync(settingsFile, 0o600);
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    expect(modeOf(settingsFile)).toBe("600");
   });
 });
 
