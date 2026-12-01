@@ -29,12 +29,19 @@
 //     order, to sit right before or right after targetCwd's project. Same array back
 //     when nothing would change, like moveInOrder.
 //
+//   moveInProject(ids, cwdOf, dragId, targetId, placeBefore): string[]
+//     One session's drag inside its project: the project's contacts reordered among
+//     the stored places they already hold, so the project keeps its place. Same array
+//     back for a no-op or a drag across projects, which is refused.
+//
 //   newContactIndex(ids, cwdOf, cwd): number
 //     Where a new contact goes in the stored order: the top of its project, or the
 //     top of the list for a folder that has no project yet.
 //
 //   projectName(cwd): string     The folder's last part, the header's name.
 //   EMPTY_FOLD                   The fold state before the builder folds anything.
+
+import { moveInOrder } from "./reorder";
 
 /** What the builder folded and opened. Kept by main across restarts (T-1406). */
 export interface FoldState {
@@ -297,6 +304,45 @@ export function moveProjectInOrder(
   const before = projectOrder(ids, cwdOf);
   const after = projectOrder(next, cwdOf);
   return after.every((cwd, i) => cwd === before[i]) ? ids : next;
+}
+
+/**
+ * Move session `dragId` right before or after `targetId`, both in one project, without
+ * moving the project: its contacts are reordered among the places in the stored order
+ * they already hold, and every other id stays where it is.
+ *
+ * moveInOrder on the whole list would move the project with its first contact: with
+ * stored [A1, B1, A2], A1 dropped below A2 would give [B1, A2, A1], and project A,
+ * placed by its first contact, would drop below B. Here it gives [A2, B1, A1].
+ *
+ * The phone's flat list (aliveFirst) reads the same order, so it shows the project's
+ * sessions in the sidebar's new order too, with the other projects' rows unmoved.
+ *
+ * Returns the input array unchanged for a no-op, an unknown id, or a target in
+ * another project, so a caller can compare by identity and skip persisting.
+ */
+export function moveInProject(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  dragId: string,
+  targetId: string,
+  placeBefore: boolean
+): string[] {
+  const cwd = cwdOf(dragId);
+  if (cwd === undefined || cwdOf(targetId) !== cwd) return ids;
+  if (!ids.includes(dragId) || !ids.includes(targetId)) return ids;
+  const slots: number[] = [];
+  ids.forEach((id, i) => {
+    if (cwdOf(id) === cwd) slots.push(i);
+  });
+  const members = slots.map((i) => ids[i]);
+  const reordered = moveInOrder(members, dragId, targetId, placeBefore);
+  if (reordered === members) return ids;
+  const next = [...ids];
+  slots.forEach((slot, k) => {
+    next[slot] = reordered[k];
+  });
+  return next;
 }
 
 /**

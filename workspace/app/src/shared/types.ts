@@ -408,8 +408,9 @@ export interface ElectronAPI {
   canFork: (id: string) => Promise<boolean>;
   listInstances: () => Promise<Instance[]>;
   loadContacts: () => Promise<Instance[]>;
-  // Drag-to-reorder: one move, applied against the stored order. Returns the list as
-  // stored afterwards.
+  // Drag-to-reorder: one move inside a project, applied against the stored order
+  // without moving the project; a target in another project moves nothing. Returns
+  // the list as stored afterwards.
   moveContact: (
     dragId: string,
     targetId: string,

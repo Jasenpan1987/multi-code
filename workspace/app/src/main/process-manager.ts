@@ -24,8 +24,7 @@ import type { PromptDetail } from "./remote/promptExtract";
 import { remoteServer } from "./remote/ws-server";
 import type { ContextUsage, SessionNote } from "../shared/types";
 import { NOTE_MAX_LENGTH } from "../shared/types";
-import { moveInOrder } from "../shared/reorder";
-import { moveProjectInOrder, newContactIndex } from "../shared/projectGroups";
+import { moveInProject, moveProjectInOrder, newContactIndex } from "../shared/projectGroups";
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
@@ -734,7 +733,10 @@ export class ProcessManager {
     return this.listInstances();
   }
 
-  // Apply one drag: put `dragId` immediately before or after `targetId`.
+  // Apply one drag: put `dragId` immediately before or after `targetId`, inside their
+  // project (epic projects): the project's contacts are reordered among the places
+  // they hold, so the project itself never moves (moveInProject). A drag onto a
+  // session of another project is refused; projects move with moveProject.
   //
   // **Takes the move, not the resulting order, on purpose.** An earlier version
   // accepted the renderer's complete list, reasoning that it should match what the
@@ -749,7 +751,13 @@ export class ProcessManager {
     placeBefore: boolean
   ): InstanceInfo[] {
     const current = [...this.instances.keys()];
-    const next = moveInOrder(current, dragId, targetId, placeBefore);
+    const next = moveInProject(
+      current,
+      (id) => this.instances.get(id)?.cwd,
+      dragId,
+      targetId,
+      placeBefore
+    );
     // Same array back means nothing moved — no write, no broadcast.
     if (next === current) return this.listInstances();
     return this.applyOrder(next);
