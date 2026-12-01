@@ -71,7 +71,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1402: Filter, rank, grey prefix and typed paths (pure logic)
 - **Type:** feature
-- **Status:** in-progress (worktree ../multi-code-t1402)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** A4, A7
 - **Description:** Pure functions in the renderer (e.g. `renderer/components/folderFilter.ts`)
   with unit tests, no DOM. (1) Filter and rank a folder's entries for the typed text:
@@ -311,3 +311,4 @@ a `+` per project, and the keys working across projects.
 - 2026-12-02: T-1401, T-1402, T-1405 started in parallel (supervisor mode).
 - 2026-12-02: T-1405 done (58 tests; GPT review: no findings). Builder's folds win over the
   selected session; jumps call `revealSession` (decisions file). T-1406 started.
+- 2026-12-02: T-1402 done (32 tests; GPT review: per-letter case folding, no `~name`).
