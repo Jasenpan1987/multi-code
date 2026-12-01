@@ -47,7 +47,7 @@ import { moveInOrder } from "./reorder";
 export interface FoldState {
   /** Projects (by cwd) whose header is folded. */
   folded: readonly string[];
-  /** Projects (by cwd) whose "▸ N stopped" line is opened. */
+  /** Projects (by cwd) whose stopped sessions are shown ("N stopped" clicked). */
   stoppedShown: readonly string[];
   /** Whether the "Stopped projects" section is open. Folded by default. */
   stoppedProjectsOpen: boolean;
@@ -75,9 +75,9 @@ export interface ProjectGroup<T extends GroupInput> {
   sessions: T[];
   /** The rows drawn, in that order, after the folding rules and the section's fold. */
   shown: T[];
-  /** How many stopped rows the "▸ N stopped" line stands for; 0 means no line. */
+  /** How many stopped rows "N stopped" stands for; 0 means it isn't drawn. */
   hiddenStopped: number;
-  /** The stopped rows are opened, so the "▾ hide stopped" line is drawn. */
+  /** The stopped rows are shown, so "hide stopped" is drawn. */
   stoppedOpen: boolean;
   /** False for a one-session project: its row stands alone, with no header. */
   hasHeader: boolean;
@@ -127,8 +127,8 @@ export function projectName(cwd: string): string {
  * says what holds it so the UI can mark that header or label. Opening what hides a
  * session is revealSession's, called where a session gets selected without a click on
  * its row. One exception, as in the mock: a running project's selected stopped session
- * is drawn under the running rows and the rest stay behind "▸ N stopped", N not counting
- * it, so that line folds and unfolds as usual and needs no reveal.
+ * is drawn under the running rows and the rest stay behind "N stopped", N not counting
+ * it, so that button opens and closes as usual and needs no reveal.
  *
  * An alert never unfolds anything: unread counts only feed the totals.
  */
@@ -217,7 +217,7 @@ export function projectGroups<T extends GroupInput>(
  * jump rather than a click on its row; the caller saves the result, so the session
  * stays in sight after it is left, as if the builder had opened the folds themselves.
  *
- * A stopped row behind "▸ N stopped" needs nothing: projectGroups draws the selected
+ * A stopped row behind "N stopped" needs nothing: projectGroups draws the selected
  * one. A fold on a one-session project hides nothing, so it stays.
  *
  * Returns `fold` itself when nothing hides the session, or it isn't in `items`, so a

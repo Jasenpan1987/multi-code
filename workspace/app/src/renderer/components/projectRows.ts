@@ -48,12 +48,19 @@ export function soloProjectLine(session: { name: string; cwd: string }): string 
   return project === session.name ? null : project;
 }
 
-/** The "▸ N stopped" line of a project with a running session. */
-export function stoppedLineLabel(hidden: number): string {
-  return `▸ ${hidden} stopped`;
+/** The header button of a project with a running session that shows its stopped
+ *  sessions, and its tooltip. */
+export function showStoppedLabel(hidden: number): string {
+  return `${hidden} stopped`;
 }
 
-export const HIDE_STOPPED_LABEL = "▾ hide stopped";
+export function showStoppedTitle(hidden: number): string {
+  return hidden === 1 ? "Show the stopped session" : `Show the ${hidden} stopped sessions`;
+}
+
+/** The same button once they are shown. */
+export const HIDE_STOPPED_LABEL = "hide stopped";
+export const HIDE_STOPPED_TITLE = "Fold the stopped sessions away again";
 
 /** The tooltip of the "Stopped projects" label: what it holds. */
 export function stoppedProjectsTitle(projects: readonly { sessions: readonly unknown[] }[]): string {
@@ -83,7 +90,7 @@ export function toggleProjectFold(fold: FoldState, cwd: string): FoldState {
   };
 }
 
-/** "▸ N stopped" (shown: true) and "▾ hide stopped" (shown: false). */
+/** The header's "N stopped" (shown: true) and "hide stopped" (shown: false). */
 export function setStoppedShown(fold: FoldState, cwd: string, shown: boolean): FoldState {
   const others = fold.stoppedShown.filter((c) => c !== cwd);
   return { ...fold, stoppedShown: shown ? [...others, cwd] : others };

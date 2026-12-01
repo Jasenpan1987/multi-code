@@ -5,9 +5,11 @@ import {
   headerTitle,
   memberRowName,
   namedAfterFolder,
+  HIDE_STOPPED_LABEL,
   setStoppedShown,
+  showStoppedLabel,
+  showStoppedTitle,
   soloProjectLine,
-  stoppedLineLabel,
   stoppedProjectsTitle,
   toggleProjectFold,
   toggleStoppedProjects,
@@ -86,9 +88,12 @@ describe("soloProjectLine", () => {
 });
 
 describe("labels", () => {
-  it("counts the stopped sessions behind the line", () => {
-    expect(stoppedLineLabel(1)).toBe("▸ 1 stopped");
-    expect(stoppedLineLabel(3)).toBe("▸ 3 stopped");
+  it("counts the stopped sessions the header's button shows", () => {
+    expect(showStoppedLabel(1)).toBe("1 stopped");
+    expect(showStoppedLabel(3)).toBe("3 stopped");
+    expect(showStoppedTitle(1)).toBe("Show the stopped session");
+    expect(showStoppedTitle(3)).toBe("Show the 3 stopped sessions");
+    expect(HIDE_STOPPED_LABEL).toBe("hide stopped");
   });
 
   it("says what Stopped projects holds", () => {

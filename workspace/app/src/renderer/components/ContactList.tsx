@@ -13,11 +13,13 @@ import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessio
 import { swallowHeldKeyRepeats } from "./dropFlow";
 import {
   HIDE_STOPPED_LABEL,
+  HIDE_STOPPED_TITLE,
   headerTitle,
   memberRowName,
   setStoppedShown,
+  showStoppedLabel,
+  showStoppedTitle,
   soloProjectLine,
-  stoppedLineLabel,
   stoppedProjectsTitle,
   toggleProjectFold,
   toggleStoppedProjects,
@@ -379,9 +381,10 @@ export function ContactList({
   };
 
   // One project. With one session it is that session's row alone; with more, a
-  // header the builder folds with a click, then its rows and its "N stopped" line.
-  // Folded, the header sums up what it hides: the count, the unread total, a dot
-  // while one works, and a mark when the session shown is inside.
+  // header the builder folds with a click, then its rows. Unfolded, the header's
+  // right side has "N stopped" or "hide stopped" when the project runs and has
+  // stopped sessions. Folded, it sums up what it hides: the count, the unread total,
+  // a dot while one works, and a mark when the session shown is inside.
   const renderProject = (g: ProjectGroup<Instance>, running: boolean) => {
     if (!g.hasHeader) {
       if (g.shown.length === 0) return null;
@@ -391,6 +394,21 @@ export function ContactList({
         </div>
       );
     }
+    // The header's own button: a click on it opens or closes the stopped rows and
+    // leaves the header's fold alone.
+    const stoppedButton = (shown: boolean, label: string, title: string) => (
+      <button
+        type="button"
+        className="group-stopped"
+        title={title}
+        onClick={(e) => {
+          e.stopPropagation();
+          void updateFold((f) => setStoppedShown(f, g.cwd, shown));
+        }}
+      >
+        {label}
+      </button>
+    );
     return (
       <div key={g.cwd} className="project-group" data-cwd={g.cwd}>
         <div
@@ -405,39 +423,26 @@ export function ContactList({
           </span>
           <span className="group-name">{g.name}</span>
           {g.folded && <span className="group-count">{g.sessions.length}</span>}
-          {g.folded && (g.working || g.unread > 0) && (
-            <span className="group-badges">
-              {g.working && (
-                <span className="group-working" title="A session is working" />
+          {/* Right side. Room is left after these for a hover "+" (T-1409). */}
+          <span className="group-tail">
+            {g.folded && g.working && (
+              <span className="group-working" title="A session is working" />
+            )}
+            {g.folded && g.unread > 0 && (
+              <span className="unread-badge">{formatUnread(g.unread)}</span>
+            )}
+            {/* Both are false on a folded header (projectGroups). */}
+            {g.hiddenStopped > 0 &&
+              stoppedButton(
+                true,
+                showStoppedLabel(g.hiddenStopped),
+                showStoppedTitle(g.hiddenStopped)
               )}
-              {g.unread > 0 && (
-                <span className="unread-badge">{formatUnread(g.unread)}</span>
-              )}
-            </span>
-          )}
+            {g.stoppedOpen && stoppedButton(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
+          </span>
         </div>
         {!g.folded && (
-          <div className="group-body">
-            {g.shown.map((inst) => renderRow(inst, "member"))}
-            {g.hiddenStopped > 0 && (
-              <div
-                className="group-more"
-                role="button"
-                onClick={() => void updateFold((f) => setStoppedShown(f, g.cwd, true))}
-              >
-                {stoppedLineLabel(g.hiddenStopped)}
-              </div>
-            )}
-            {g.stoppedOpen && (
-              <div
-                className="group-more"
-                role="button"
-                onClick={() => void updateFold((f) => setStoppedShown(f, g.cwd, false))}
-              >
-                {HIDE_STOPPED_LABEL}
-              </div>
-            )}
-          </div>
+          <div className="group-body">{g.shown.map((inst) => renderRow(inst, "member"))}</div>
         )}
       </div>
     );
