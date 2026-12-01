@@ -19,6 +19,7 @@ import {
   parentFolder,
   rowAction,
   typedFolder,
+  unlistedTypedFolder,
   type BrowserRow,
   type BrowserView,
 } from "./folderBrowsing";
@@ -61,10 +62,15 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
   // highlights nothing.
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{ folder: string; listing: FolderListing } | null>(null);
+  // Whether a typed path the list has no row for is a folder (unlistedTypedFolder).
+  const [typedChecked, setTypedChecked] = useState<{ path: string; isFolder: boolean } | null>(null);
   // Listings seen since the dialog opened: going back up shows the folder at once,
   // while a fresh listing is read.
   const cache = useRef(new Map<string, FolderListing>());
-  const wanted = useRef<string | null>(null);
+  // Every read is numbered: only the latest one is shown, and only the latest one of
+  // a folder is cached, so an older read that answers late changes nothing. Zero
+  // while the dialog is closed.
+  const reads = useRef({ seq: 0, latest: 0, latestOf: new Map<string, number>() });
   const revealRef = useRef(false);
 
   useEffect(() => {
@@ -80,6 +86,7 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
     );
     // Cleared as the dialog closes, so the next opening starts from nothing.
     const listings = cache.current;
+    const numbering = reads.current;
     return () => {
       cancelled = true;
       setHome(null);
@@ -87,8 +94,10 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
       setQueryState("");
       setHighlightKey(null);
       setLoaded(null);
+      setTypedChecked(null);
       listings.clear();
-      wanted.current = null;
+      numbering.latest = 0;
+      numbering.latestOf.clear();
     };
   }, [open]);
 
@@ -100,20 +109,36 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
 
   useEffect(() => {
     if (!open || !active || listedFolder === null) return;
-    wanted.current = listedFolder;
+    const numbering = reads.current;
+    const seq = ++numbering.seq;
+    numbering.latest = seq;
+    numbering.latestOf.set(listedFolder, seq);
     const seen = cache.current.get(listedFolder);
     if (seen) setLoaded({ folder: listedFolder, listing: seen });
     void window.electronAPI.listFolder(listedFolder).then((listing) => {
-      // Closed meanwhile.
-      if (wanted.current === null) return;
-      cache.current.set(listedFolder, listing);
-      if (wanted.current === listedFolder) setLoaded({ folder: listedFolder, listing });
+      if (numbering.latestOf.get(listedFolder) === seq) cache.current.set(listedFolder, listing);
+      if (numbering.latest === seq) setLoaded({ folder: listedFolder, listing });
     });
   }, [open, active, listedFolder]);
 
+  const current = read && loaded?.folder === read.folder ? loaded.listing : null;
+  const unlisted = current && read ? unlistedTypedFolder(current, read) : null;
+  useEffect(() => {
+    if (unlisted === null) return;
+    let cancelled = false;
+    // checkFolder trims, which changes nothing here: readQuery trimmed the box.
+    void window.electronAPI.checkFolder(unlisted).then((found) => {
+      if (!cancelled) setTypedChecked({ path: unlisted, isFolder: found.kind === "directory" });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlisted]);
+  const typedIsFolder = unlisted !== null && typedChecked?.path === unlisted && typedChecked.isFolder;
+
   const view = useMemo(
-    () => (read && loaded?.folder === read.folder ? browserView(loaded.listing, read) : null),
-    [read, loaded]
+    () => (read && current ? browserView(current, read, typedIsFolder) : null),
+    [read, current, typedIsFolder]
   );
   const highlight = !view
     ? -1
@@ -228,17 +253,21 @@ export function FolderBrowser({ browser, instances, backend, busy, onStart, onEd
   const crumbs = read && browser.home !== null ? crumbsOf(read.folder, browser.home) : [];
   const viewKey = read ? `${read.folder}\n${read.filter}` : "";
 
-  // A new folder or filter shows the list from its top; a moved highlight (keys, or
-  // going up to the folder we came from) is brought into sight.
+  // A new folder or filter shows the list from its top, with its first highlight
+  // (a folder named as typed may be far down) in sight; so is a moved highlight
+  // (keys, the folder we came from, a Browse pick). A fresh read of the folder
+  // shown, or the pointer, moves nothing.
   const shownKey = useRef("");
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list || !view) return;
+    let reveal = browser.revealRef.current;
     if (shownKey.current !== viewKey) {
       shownKey.current = viewKey;
       list.scrollTop = 0;
+      reveal = true;
     }
-    if (browser.revealRef.current && highlight >= 0) {
+    if (reveal && highlight >= 0) {
       list.querySelector<HTMLElement>(`[data-i="${highlight}"]`)?.scrollIntoView({ block: "nearest" });
       browser.revealRef.current = false;
     }

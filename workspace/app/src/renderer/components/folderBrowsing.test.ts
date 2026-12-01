@@ -15,6 +15,7 @@ import {
   parentFolder,
   rowAction,
   typedFolder,
+  unlistedTypedFolder,
   type BoxKey,
 } from "./folderBrowsing";
 import { readQuery } from "./folderFilter";
@@ -191,6 +192,41 @@ describe("browserView", () => {
     expect(v.firstHighlight).toBe(-1);
     // So Create acts on the typed path, and refuses it as missing.
     expect(typedFolder(readQuery("~/code/work/admrls", HOME, HOME))).toBe(`${WORK}/admrls`);
+  });
+});
+
+describe("a typed path the list leaves out", () => {
+  // node_modules is never listed; its backup is.
+  const entries = [entry("node_modules-backup", 1), entry("app", 2)];
+  const at = (query: string) => {
+    const read = readQuery(query, WORK, HOME);
+    return { read, listing: listing(entries, read.folder, "~/code/work") };
+  };
+
+  it("asks about a typed folder with no row of its name", () => {
+    const { read, listing: l } = at(`${WORK}/node_modules`);
+    expect(unlistedTypedFolder(l, read)).toBe(`${WORK}/node_modules`);
+    // In folder-list's words, until the answer: the backup, as the first match.
+    expect(browserView(l, read).firstHighlight).toBe(0);
+    // A folder: no row, so Create and Enter act on the typed path.
+    const view = browserView(l, read, true);
+    expect(view.rows.map((r) => r.name)).toEqual(["node_modules-backup"]);
+    expect(view.firstHighlight).toBe(-1);
+    expect(typedFolder(read)).toBe(`${WORK}/node_modules`);
+  });
+
+  it("asks nothing when a row has the name, or for a filter, or with nothing after /", () => {
+    let { read, listing: l } = at(`${WORK}/APP`);
+    expect(unlistedTypedFolder(l, read)).toBeNull();
+    ({ read, listing: l } = at("node_modules"));
+    expect(read.isPath).toBe(false);
+    expect(unlistedTypedFolder(l, read)).toBeNull();
+    // Only a typed path names a folder.
+    expect(browserView(l, read, true).firstHighlight).toBe(0);
+    ({ read, listing: l } = at(`${WORK}/`));
+    expect(unlistedTypedFolder(l, read)).toBeNull();
+    const missing = { kind: "missing", path: WORK, display: "~/code/work" } as const;
+    expect(unlistedTypedFolder(missing, readQuery(`${WORK}/x`, WORK, HOME))).toBeNull();
   });
 });
 

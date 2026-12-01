@@ -95,10 +95,16 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * The first highlight is the row Enter and Create act on: a folder named exactly as
  * typed, so a pasted or browsed path means that folder however the ranking places
  * it; "Use this folder" for a typed path that ends in "/", which names the folder;
- * no row for a typed path that matches only by letters in order, so Create refuses
- * a mistyped path instead of starting in a near miss; else the first folder.
+ * no row for a typed path that names a folder the list leaves out (`typedIsFolder`,
+ * see unlistedTypedFolder), or that matches only by letters in order, so Create acts
+ * on the typed path itself, starting there or refusing a mistyped one instead of
+ * starting in a near miss; else the first folder.
  */
-export function browserView(listing: FolderListing, read: BoxReading): BrowserView {
+export function browserView(
+  listing: FolderListing,
+  read: BoxReading,
+  typedIsFolder = false
+): BrowserView {
   if (listing.kind === "missing") {
     return { rows: [], heading: null, note: { kind: "missing", display: listing.display }, firstHighlight: -1 };
   }
@@ -135,24 +141,49 @@ export function browserView(listing: FolderListing, read: BoxReading): BrowserVi
   if (typed && items.length === 0) note = { kind: "no-match", display: listing.display, filter: typed };
   else if (!typed && items.length === 0) note = { kind: "no-folders" };
 
-  return { rows, heading, note, firstHighlight: firstHighlight(rows, typed, read.isPath, lettersInOrder) };
+  const unlisted = read.isPath && typedIsFolder;
+  return { rows, heading, note, firstHighlight: firstHighlight(rows, typed, read.isPath, lettersInOrder, unlisted) };
 }
 
-function firstHighlight(rows: BrowserRow[], typed: string, isPath: boolean, lettersInOrder: boolean): number {
+// The row named `typed`: as typed, else in any case.
+function namedRow<T extends { name: string }>(rows: T[], typed: string): number {
+  const at = rows.findIndex((r) => r.name === typed);
+  if (at >= 0) return at;
+  const lower = typed.toLowerCase();
+  return rows.findIndex((r) => r.name.toLowerCase() === lower);
+}
+
+function firstHighlight(
+  rows: BrowserRow[],
+  typed: string,
+  isPath: boolean,
+  lettersInOrder: boolean,
+  unlisted: boolean
+): number {
   if (rows.length === 0) return -1;
   if (typed) {
-    let at = rows.findIndex((r) => r.name === typed);
-    if (at < 0) {
-      const lower = typed.toLowerCase();
-      at = rows.findIndex((r) => r.name.toLowerCase() === lower);
-    }
+    const at = namedRow(rows, typed);
     if (at >= 0) return at;
-    if (isPath && lettersInOrder) return -1;
+    if (isPath && (lettersInOrder || unlisted)) return -1;
     return 0;
   }
   // Nothing typed after the folder: rows[0] is "Use this folder".
   if (isPath || rows.length === 1) return 0;
   return 1;
+}
+
+/**
+ * The folder a typed path names when the list has no row of that name: a hidden
+ * folder, node_modules, or one that isn't there. The browser asks whether it is a
+ * folder, and if so passes `typedIsFolder` to browserView. Null when there is
+ * nothing to ask: not a path, nothing after the last "/", a row of that name, or a
+ * listing that isn't "ok".
+ */
+export function unlistedTypedFolder(listing: FolderListing, read: BoxReading): string | null {
+  if (!read.isPath || listing.kind !== "ok") return null;
+  const typed = read.filter.trim();
+  if (!typed || namedRow(listing.entries, typed) >= 0) return null;
+  return typedFolder(read);
 }
 
 // The highlight after ↓ (1) or ↑ (-1); from no highlight, either takes the first row.

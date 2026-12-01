@@ -28,6 +28,17 @@ function readLastMode(): Mode {
   return window.localStorage.getItem(LAST_MODE_KEY) === "clone" ? "clone" : "open";
 }
 
+// Whether `path` is a folder, without changing it. checkFolder trims, so a folder
+// whose name ends in a space is looked up by listing it, which takes a path as given.
+async function exactFolder(path: string): Promise<{ path: string; exists: boolean }> {
+  if (path === path.trim()) {
+    const folder = await window.electronAPI.checkFolder(path);
+    return { path: folder.path, exists: folder.kind === "directory" };
+  }
+  const listing = await window.electronAPI.listFolder(path);
+  return { path: listing.path, exists: listing.kind !== "missing" };
+}
+
 // Same words as main's NOT_A_FOLDER, for the folder it resolved.
 const notAFolder = (path: string) =>
   `This folder does not exist: ${path}. To make a new one, use Browse, then New Folder.`;
@@ -117,6 +128,13 @@ export function NewInstanceDialog({
     setError("");
   }, [mode, openTarget, backend]);
 
+  // Where Open folder points now, for a start to drop its checks' answers when the
+  // builder has moved to another folder or backend while they ran.
+  const pointsAt = useRef({ target: openTarget, backend });
+  useEffect(() => {
+    pointsAt.current = { target: openTarget, backend };
+  }, [openTarget, backend]);
+
   // The folder git would make, and whether something is there already. Empty folder
   // name means the repo's, as `git clone <url>`.
   const cloneName = folderName.trim() || repoNameOf(url);
@@ -172,9 +190,11 @@ export function NewInstanceDialog({
     }
   };
 
-  // Every way into a session: the folder exists, the alias rule holds.
-  const startIn = async (folder: string, nextMode: Mode) => {
+  // Every way into a session: the folder exists, the alias rule holds. `stillWanted`
+  // is asked once the check is back: false drops the start.
+  const startIn = async (folder: string, nextMode: Mode, stillWanted = () => true) => {
     const duplicate = await window.electronAPI.hasRunningInstanceAt(folder, backend);
+    if (!stillWanted()) return;
     if (duplicate && !alias.trim()) {
       if (nextMode === "open") setShowDuplicateWarning(true);
       setError("Alias is required when a duplicate instance exists");
@@ -195,18 +215,23 @@ export function NewInstanceDialog({
   };
 
   // Open folder's Create, and Enter or a click on a row that starts (FolderBrowser).
+  // `path` is exact: a row's folder, or a typed path readQuery has trimmed.
   const startOn = (path: string | null) => exclusive(async () => {
     clearMessages();
     if (!path) {
       setError("Please select a project directory");
       return;
     }
-    const folder = await window.electronAPI.checkFolder(path);
-    if (folder.kind !== "directory") {
+    const asked = backend;
+    const stillWanted = () =>
+      pointsAt.current.target === path && pointsAt.current.backend === asked;
+    const folder = await exactFolder(path);
+    if (!stillWanted()) return;
+    if (!folder.exists) {
       setError(notAFolder(folder.path));
       return;
     }
-    await startIn(folder.path, "open");
+    await startIn(folder.path, "open", stillWanted);
   });
 
   const handleClone = () => exclusive(async () => {
@@ -272,7 +297,8 @@ export function NewInstanceDialog({
         className="dialog new-instance-dialog"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+          // 229: a key an input method took (see boxIntent).
+          if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
           // Its Esc only: an open diff window listens for Esc on the document.
           e.preventDefault();
           e.stopPropagation();
