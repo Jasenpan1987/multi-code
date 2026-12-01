@@ -1,8 +1,9 @@
 // Reading a Claude session's JSONL: its reflowable entries
 // (`claudeTranscriptEntries`), what the builder last said and what happened since
 // (`readBuilderTurn`), the secretary's material behind `Backend.readBuilderTurn`, and
-// the phone's last turns (`readClaudeRecentTurns`, at the end), which alone also show
-// the builder's local commands and their output.
+// the phone's last turns (`readClaudeRecentTurns`, near the end), which alone also show
+// the builder's local commands and their output. Last, the session's first message for
+// the sidebar (`readClaudeFirstMessage`), read from the file's start.
 //
 // The builder's messages come from the raw rows, not from `claudeTranscriptEntries`,
 // which keeps every `isMeta` row with string content as a "user" entry and drops
@@ -584,4 +585,67 @@ function editedLines(result: unknown): { added: number; removed: number } | unde
     }
   }
   return { added, removed };
+}
+
+// ---------------------------------------------------------------- first message
+
+// How much of a transcript's start the first-message reader takes, doubled until it
+// holds the message, up to the cap. The message is a few rows in; what can push its
+// end further is the message itself, whose pasted images are base64 inside its row.
+export const HEAD_START_BYTES = 64 << 10;
+export const HEAD_MAX_BYTES = 32 << 20;
+
+/**
+ * The first message to the agent in a session JSONL (`Backend.readFirstMessage`): the
+ * first entry of `claudeTurnEntries` that starts a turn. That is a message the builder
+ * typed (`typedText`), or a command of theirs that prompted the agent, as its command
+ * line (`/omt:work T-1`). Never a command the CLI ran itself (`/clear`, `/model`), a
+ * `!` shell line, a tool result or a row the CLI added. Trimmed, otherwise as recorded.
+ *
+ * "" when the session has none yet (or none in its first `maxBytes`), null when the
+ * file can't be read. Reads the file's start only, widening as readClaudeRecentTurns
+ * does from the end, and parses each row once.
+ */
+export function readClaudeFirstMessage(
+  jsonlPath: string,
+  window: { startBytes: number; maxBytes: number } = {
+    startBytes: HEAD_START_BYTES,
+    maxBytes: HEAD_MAX_BYTES,
+  }
+): string | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(jsonlPath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const { size } = fs.fstatSync(fd);
+    const rows: unknown[] = [];
+    // Where the rows parsed so far end: the start of the line the window's edge cut,
+    // which the next widening reads whole.
+    let parsedTo = 0;
+    // At least a byte, so the doubling below moves.
+    let length = Math.min(size, Math.max(1, window.startBytes), window.maxBytes);
+    for (;;) {
+      const wanted = length - parsedTo;
+      let chunk = readRangeSync(fd, parsedTo, wanted);
+      // A read short of what was asked is the file's end, wherever the stat put it: a
+      // file cut shorter since then would otherwise be asked for the same bytes forever.
+      const whole = chunk.length < wanted || parsedTo + chunk.length >= size;
+      if (!whole) chunk = chunk.subarray(0, chunk.lastIndexOf(0x0a) + 1);
+      for (const row of jsonlRows(chunk, false)) rows.push(row);
+      parsedTo += chunk.length;
+      // A command the rows end at counts as local until its next row says otherwise,
+      // so one cut off from its prompt is never taken: nothing after it was found.
+      const first = claudeTurnEntries(rows).find(startsTurn);
+      if (first) return first.text;
+      if (whole || length >= window.maxBytes) return "";
+      length = Math.min(size, length * 2, window.maxBytes);
+    }
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
 }

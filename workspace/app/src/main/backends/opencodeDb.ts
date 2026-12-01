@@ -1,5 +1,6 @@
 // Read-only access to OpenCode 2's records in `opencode.db`: session lookups, the
-// transcript, the builder's turn, context usage and the context window.
+// transcript, the builder's turn, a session's first message, context usage and the
+// context window.
 //
 // Tables and shapes: docs/timeline/2026-10-20_opencode-v2-source-reading.md,
 // "Database". Every function returns null or empty when the database can't be read,
@@ -311,6 +312,32 @@ export function readOpencodeBuilderTurn(sessionId: string, dbPath?: string): Bui
       builderEarlierMessages: earlier.reverse().map((message) => message.text),
       turn: since.flatMap((row) => rowEntries(items, row)),
     };
+  });
+}
+
+// ---------------------------------------------------------------- first message
+
+/**
+ * The first message the builder typed in a session (`Backend.readFirstMessage`): the
+ * text of its first `user` row that has any, trimmed. A command's template arrives
+ * expanded, as everywhere else here (`typedText`). "" when the session has none yet,
+ * also when it has no rows at all (an id `--session <id>` named, before its first
+ * prompt); null when the database can't be read. Rows are walked oldest first and the
+ * walk stops at the first one; only a user row's `text` leaves SQLite.
+ */
+export function readOpencodeFirstMessage(sessionId: string, dbPath?: string): string | null {
+  return withDb(dbPath, null, (db) => {
+    const rows = db
+      .prepare(
+        "SELECT json_extract(data, '$.text') AS text FROM session_message " +
+          "WHERE session_id = ? AND type = 'user' AND json_valid(data) ORDER BY seq"
+      )
+      .iterate(sessionId) as Iterable<{ text: unknown }>;
+    for (const row of rows) {
+      const text = typedText(row.text);
+      if (text !== null) return text;
+    }
+    return "";
   });
 }
 

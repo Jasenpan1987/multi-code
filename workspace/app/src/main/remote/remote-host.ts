@@ -398,6 +398,8 @@ export function createRemoteHost(
         }
         listed.set(info.id, state);
         const preview = previewOf(state, event, info, lines.get(info.id) ?? {});
+        // Named fields only: what the desk keeps to itself (a note, a session's first
+        // message for the sidebar) never reaches a phone.
         return {
           id: info.id,
           name: info.name,

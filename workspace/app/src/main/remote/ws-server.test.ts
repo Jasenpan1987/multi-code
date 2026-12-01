@@ -1104,6 +1104,20 @@ describe("instance states and previews", () => {
     client.close();
   });
 
+  it("never sends a session's first message, the desk sidebar's alone (epic projects)", async () => {
+    const fx = await startServer();
+    fx.pm.add({ id: "unnamed", firstMessage: "Fix the refund flow for the shop" });
+    const client = new TestClient(fx.url);
+    await client.handshake();
+    client.send({ type: "auth", deviceToken: fx.token });
+    const list = await client.waitFor("instances");
+    const row = (list.instances as AnyRecord[]).find((r) => r.id === "unnamed");
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty("firstMessage");
+    expect(JSON.stringify(list)).not.toContain("Fix the refund flow");
+    client.close();
+  });
+
   it("reads each instance's line once, then only on events and while it works, never per list", async () => {
     const fx = await startServer();
     const client = await connected(fx);

@@ -25,7 +25,7 @@ import { remoteServer } from "./remote/ws-server";
 import type { ContextUsage, SessionNote } from "../shared/types";
 import { NOTE_MAX_LENGTH } from "../shared/types";
 import { moveInOrder } from "../shared/reorder";
-import { moveProjectInOrder, newContactIndex } from "../shared/projectGroups";
+import { moveProjectInOrder, newContactIndex, projectName } from "../shared/projectGroups";
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
@@ -61,6 +61,9 @@ export interface InstanceInfo {
   startError?: string;
   // The builder's note on the contact (epic session-notes).
   note?: SessionNote;
+  // The first message of its session, one line, while it is named after its folder
+  // (epic projects). Never sent to a phone: remote-host lists only the fields it names.
+  firstMessage?: string;
 }
 
 /**
@@ -153,6 +156,13 @@ interface ManagedInstance {
   // When this instance last reported activity (a turn ending, or blocking on a
   // prompt), not every repaint of the spinner. Absent until the first activity.
   lastActivityAt?: number;
+  // The first message of `firstMessageSession`, as one line (refreshFirstMessage);
+  // absent there when that session had none yet or couldn't be read.
+  // `firstMessageSession` absent: never read, or forgotten (another session, a
+  // rename). `firstMessageReadAt`: when the last read that found none ran.
+  firstMessage?: string;
+  firstMessageSession?: string;
+  firstMessageReadAt?: number;
   // The session whose turn last ended, when the backend says (OpenCode). Its terminal
   // can be showing another of the contact's sessions by then.
   endedSession?: string;
@@ -249,6 +259,32 @@ const CONTEXT_USAGE_TTL_MS = 20_000;
 // figure stood until the TTL and the renderer's next poll, over a minute with the
 // window in the background.
 const CONTEXT_REREAD_MS = [1000, 5000];
+
+// The longest first message a contact's row is sent, in characters, the ellipsis
+// included.
+const FIRST_MESSAGE_MAX_CHARS = 120;
+
+// While a session has no first message (none yet, or it couldn't be read), how long
+// until a listing reads it again. The contact's activity and a turn starting read it
+// at once; this catches a prompt recorded with no activity after it (sent, then
+// stopped with Esc before the turn could end) and a read that failed.
+const FIRST_MESSAGE_RETRY_MS = 30_000;
+
+// Whether a contact's name is still its folder's (epic projects, Story B2): no alias,
+// or the folder's own name given as one. "shop 2", a duplicate's, is a name of its own.
+function namedAfterFolder(instance: { alias?: string; cwd: string }): boolean {
+  return !instance.alias || instance.alias === projectName(instance.cwd);
+}
+
+// A message as a row's one line: whitespace and line breaks collapsed, cut with an
+// ellipsis at FIRST_MESSAGE_MAX_CHARS. Counted in code points, so no emoji is cut in
+// half.
+export function firstMessageLine(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const chars = Array.from(line);
+  if (chars.length <= FIRST_MESSAGE_MAX_CHARS) return line;
+  return `${chars.slice(0, FIRST_MESSAGE_MAX_CHARS - 1).join("").trimEnd()}…`;
+}
 
 function sameUsage(a: ContextUsage | undefined, b: ContextUsage | undefined): boolean {
   return a?.inputTokens === b?.inputTokens && a?.updatedAt === b?.updatedAt;
@@ -961,6 +997,7 @@ export class ProcessManager {
     );
     this.instances.set(id, started);
     if (started.ownSessionId !== instance.ownSessionId) this.persist();
+    this.carryFirstMessage(instance, started);
     remoteServer.broadcastInstances();
     return this.toInfo(started);
   }
@@ -1083,12 +1120,17 @@ export class ProcessManager {
           instance.contextUsageAt = undefined;
           if (home) instance.contextUsage = undefined;
           else this.refreshContextUsage(instance);
+          // Home's first prompt makes the session the contact named at spawn, so the
+          // session is the same and its first message may just have landed.
+          if (!home) this.refreshFirstMessage(instance, true);
           this.sendContextUsage(instance);
         },
         onWorking: (working) => {
           if (this.instances.get(id) !== instance || !instance.ptyProcess) return;
           instance.working = working || undefined;
           instance.workingSince = working ? Date.now() : undefined;
+          // A turn starting is a prompt the CLI has recorded: a new session's first.
+          if (working) this.refreshFirstMessage(instance, true);
           if (this.mainWindow && !this.mainWindow.isDestroyed()) {
             this.mainWindow.webContents.send("instance-working", id, working);
           }
@@ -1173,6 +1215,9 @@ export class ProcessManager {
     // Disk-resolved fallbacks are stale for the same reason.
     instance.resolvedSessionId = undefined;
     instance.resolvedSessionIdAt = undefined;
+    // So is the first message. The renderer lists again on the event below, which
+    // reads the new session's.
+    this.forgetFirstMessage(instance);
 
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send("instance-session-id", id, sessionId);
@@ -1207,6 +1252,9 @@ export class ProcessManager {
       this.refreshContextUsageAfterTurn(instance);
       instance.endedSession = endedSession;
     }
+    // A new session's first message is in by its first activity, and the renderer
+    // lists again on this event (sent below), so it shows on the row.
+    if (type !== "prompt-cleared" && !restated) this.refreshFirstMessage(instance, true);
     // Before anything else hears of it, so a write made in reaction to this
     // activity clears the event it raised instead of landing before it exists.
     this.updateSecretaryEvent(instance, type, detail, toolCall, restated);
@@ -1537,12 +1585,14 @@ export class ProcessManager {
     );
     this.instances.set(id, restarted);
     if (restarted.ownSessionId !== instance.ownSessionId) this.persist();
+    this.carryFirstMessage(instance, restarted);
     remoteServer.broadcastInstances();
     return this.toInfo(restarted);
   }
 
   listInstances(): InstanceInfo[] {
     this.refreshStaleContextUsage();
+    for (const instance of this.instances.values()) this.refreshFirstMessage(instance);
     return Array.from(this.instances.values()).map((i) => this.toInfo(i));
   }
 
@@ -1620,6 +1670,55 @@ export class ProcessManager {
     }
   }
 
+  // The first message of the session the contact shows (epic projects, Story B2), for
+  // a contact still named after its folder; nothing is read for one the builder
+  // renamed, nor while its terminal shows no session. Once found it is kept for the
+  // session. Until then it is read again on `again` (an activity: the first prompt
+  // may just have landed), and by a listing once FIRST_MESSAGE_RETRY_MS has passed
+  // since the last read. A session that can't be read counts as one with none yet.
+  // Never throws.
+  private refreshFirstMessage(instance: ManagedInstance, again = false) {
+    if (!namedAfterFolder(instance) || instance.homeShown) return;
+    const sessionId = this.readableSessionId(instance);
+    if (!sessionId) return;
+    if (instance.firstMessageSession === sessionId) {
+      if (instance.firstMessage !== undefined) return;
+      const readAt = instance.firstMessageReadAt ?? 0;
+      if (!again && Date.now() - readAt < FIRST_MESSAGE_RETRY_MS) return;
+    } else {
+      this.forgetFirstMessage(instance);
+      instance.firstMessageSession = sessionId;
+    }
+    let text: string | null;
+    try {
+      text = getBackend(instance.backend).readFirstMessage(sessionId);
+    } catch {
+      // Backends are documented to return null rather than throw.
+      text = null;
+    }
+    instance.firstMessage = text ? firstMessageLine(text) || undefined : undefined;
+    instance.firstMessageReadAt = Date.now();
+  }
+
+  private forgetFirstMessage(instance: ManagedInstance) {
+    instance.firstMessage = undefined;
+    instance.firstMessageSession = undefined;
+    instance.firstMessageReadAt = undefined;
+  }
+
+  // A contact's new record (start, restart) keeps what was read for the session it
+  // opens again, so the row the renderer redraws from it keeps its first message. A
+  // session it didn't read yet is read now.
+  private carryFirstMessage(from: ManagedInstance, to: ManagedInstance) {
+    const session = to.sessionId ?? to.ownSessionId;
+    if (session && from.firstMessageSession === session) {
+      to.firstMessage = from.firstMessage;
+      to.firstMessageSession = from.firstMessageSession;
+      to.firstMessageReadAt = from.firstMessageReadAt;
+    }
+    this.refreshFirstMessage(to);
+  }
+
   hasRunningInstanceAt(cwd: string, backend?: BackendName): boolean {
     for (const instance of this.instances.values()) {
       if (instance.cwd !== cwd) continue;
@@ -1635,6 +1734,10 @@ export class ProcessManager {
     const instance = this.instances.get(id);
     if (!instance) return null;
     instance.alias = alias.trim() || undefined;
+    // Renamed, it keeps no first message; named after its folder again, it reads one
+    // now, since nothing was read while it wasn't.
+    this.forgetFirstMessage(instance);
+    this.refreshFirstMessage(instance);
     this.persist();
     remoteServer.broadcastInstances();
     return this.toInfo(instance);
@@ -1725,6 +1828,9 @@ export class ProcessManager {
       alertsDegradedReason: instance.ptyProcess ? instance.alertsDegradedReason : undefined,
       startError: instance.startError,
       note: this.notes.get(instance.id),
+      // Cached only, like contextUsage: read in listInstances and on activity.
+      firstMessage:
+        namedAfterFolder(instance) && !instance.homeShown ? instance.firstMessage : undefined,
     };
   }
 }
