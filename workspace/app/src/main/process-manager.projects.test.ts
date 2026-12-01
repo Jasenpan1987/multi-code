@@ -21,7 +21,9 @@ const state: {
   conversations: Set<string>;
   // contacts.json refuses the write (a full disk).
   failSave: boolean;
-} = { saved: [], saves: 0, broadcasts: 0, conversations: new Set(), failSave: false };
+  // How each spawn was asked to open its session, by folder.
+  spawns: { cwd: string; session?: SessionStart }[];
+} = { saved: [], saves: 0, broadcasts: 0, conversations: new Set(), failSave: false, spawns: [] };
 
 vi.mock("node-pty", () => ({
   spawn: () => ({
@@ -63,12 +65,15 @@ vi.mock("./store", () => ({
 vi.mock("./backends", () => ({
   getBackend: (name: string) => ({
     name,
-    spawn: (_cwd: string, _opts?: unknown, session?: SessionStart) => ({
-      command: name,
-      args: [],
-      env: {},
-      sessionId: session?.kind === "own" ? session.sessionId : `${name}-minted`,
-    }),
+    spawn: (cwd: string, _opts?: unknown, session?: SessionStart) => {
+      state.spawns.push({ cwd, session });
+      return {
+        command: name,
+        args: [],
+        env: {},
+        sessionId: session?.kind === "own" ? session.sessionId : `${name}-minted`,
+      };
+    },
     forkSession: async (_cwd: string, sessionId: string) => ({
       kind: "fork",
       fromSessionId: sessionId,
@@ -127,6 +132,7 @@ beforeEach(() => {
   state.broadcasts = 0;
   state.conversations = new Set();
   state.failSave = false;
+  state.spawns = [];
 });
 
 afterAll(() => {
@@ -298,6 +304,34 @@ describe("where a new contact goes", () => {
     expect(copy.cwd).toBe(DOCS);
     expect(listed(pm)).toEqual(["s1", "a1", "s2", copy.id, "d1", "a2"]);
     expect(savedIds()).toEqual(listed(pm));
+  });
+
+  it("a new session from a project's header: fresh, no alias, top of its project", () => {
+    const pm = loaded();
+    const added = pm.newSessionInProject(DOCS, "opencode");
+
+    expect(added.cwd).toBe(DOCS);
+    expect(added.backend).toBe("opencode");
+    expect(added.alias).toBeUndefined();
+    expect(added.name).toBe("docs");
+    // Never the folder's latest session, which d1 may be in.
+    expect(state.spawns.at(-1)).toEqual({ cwd: DOCS, session: { kind: "fresh" } });
+    expect(listed(pm)).toEqual(["s1", "a1", "s2", added.id, "d1", "a2"]);
+    expect(savedIds()).toEqual(listed(pm));
+    expect(state.saves).toBe(1);
+    expect(state.broadcasts).toBe(1);
+  });
+
+  it("refuses a new session in a folder no contact has", () => {
+    const pm = loaded();
+    expect(() => pm.newSessionInProject("/Users/me/code/gone", "claude")).toThrow(
+      "That project is no longer in the list."
+    );
+    // Matched exactly, as grouping does.
+    expect(() => pm.newSessionInProject(`${SHOP}/`, "claude")).toThrow();
+    expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
+    expect(state.saves).toBe(0);
+    expect(state.spawns).toEqual([]);
   });
 
   it("the first contact in an empty list is the list", () => {

@@ -897,6 +897,20 @@ export class ProcessManager {
     return this.addDuplicate(source, backend ?? source.backend, { kind: "fresh" });
   }
 
+  // A fresh session in a project's folder, from its header's "+" or a one-session
+  // row's menu (epic projects, Story B5): no dialog and no alias, so its row reads its
+  // first message, as a never-renamed session's does. Fresh, as Duplicate's New
+  // session: never the folder's latest session, which another contact may be in.
+  // At the top of its project. Refuses a folder no contact has, since the header
+  // it came from has gone.
+  newSessionInProject(cwd: string, backend: BackendName): InstanceInfo {
+    if (![...this.instances.values()].some((i) => i.cwd === cwd)) {
+      throw new Error("That project is no longer in the list.");
+    }
+    const id = crypto.randomUUID();
+    return this.addSpawned(this.spawnProcess(id, cwd, undefined, backend, { kind: "fresh" }));
+  }
+
   // A second contact on the same project and backend whose session starts as a
   // copy of the source's (duplicate-options Story 2). The source's session, process
   // and record are left alone. Rejects with a message for the builder.

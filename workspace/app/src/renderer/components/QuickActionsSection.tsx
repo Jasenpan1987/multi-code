@@ -39,6 +39,13 @@ function QuickActionButton({
   );
 }
 
+// What a failed "Go to Code Base" says, here and in a project header's menu.
+export function vsCodeErrorMessage(error?: string): string {
+  return error === "not-found"
+    ? "VS Code not found. Install `code` from VS Code menu (Cmd+Shift+P → 'Shell Command: Install code in PATH')."
+    : error || "Failed to open VS Code.";
+}
+
 export function QuickActionsSection({
   instance,
   active,
@@ -54,13 +61,7 @@ export function QuickActionsSection({
   const handleOpenVSCode = useCallback(async () => {
     setVsCodeError(null);
     const result = await window.electronAPI.openInVSCode(instance.cwd);
-    if (!result.ok) {
-      setVsCodeError(
-        result.error === "not-found"
-          ? "VS Code not found. Install `code` from VS Code menu (Cmd+Shift+P → 'Shell Command: Install code in PATH')."
-          : result.error || "Failed to open VS Code."
-      );
-    }
+    if (!result.ok) setVsCodeError(vsCodeErrorMessage(result.error));
   }, [instance.cwd]);
 
   // Claude runs a slash command typed with its Enter in one write. OpenCode 2's slash

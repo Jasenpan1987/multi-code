@@ -138,6 +138,12 @@ export function registerIpcHandlers() {
     return processManager.duplicateInstance(id, backend);
   });
 
+  ipcMain.handle("new-session-in-project", (_event, cwd: unknown, backend: unknown) => {
+    if (typeof cwd !== "string") throw new Error("No project to start a session in.");
+    if (backend !== "claude" && backend !== "opencode") throw new Error("No such tool.");
+    return processManager.newSessionInProject(cwd, backend);
+  });
+
   ipcMain.handle("fork-instance", async (_event, id: unknown) => {
     if (typeof id !== "string") throw new Error("No session to fork.");
     try {

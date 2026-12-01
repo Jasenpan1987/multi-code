@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { EMPTY_FOLD, projectGroups, type GroupInput } from "../../shared/projectGroups";
+import { aliveFirst } from "../../shared/reorder";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 
 // Local time, as the builder's clock shows it.
@@ -70,5 +72,37 @@ describe("clip", () => {
   it("cuts past the limit with an ellipsis", () => {
     expect(clip("abcdef", 3)).toBe("abc…");
     expect(clip("abc", 3)).toBe("abc");
+  });
+});
+
+// The "N notes" line and the startup notes bar on the grouped sidebar (epic projects,
+// Story B6): both follow the list order, folded sessions included, not aliveFirst's
+// single list.
+describe("notes in list order", () => {
+  // Stored: shop a1 (running), docs d1 (running, noted), shop a2 (stopped, noted),
+  // blog b1 (stopped, noted).
+  const rows: (GroupInput & { note?: boolean })[] = [
+    { id: "a1", cwd: "/w/shop", status: "running" },
+    { id: "d1", cwd: "/w/docs", status: "running", note: true },
+    { id: "a2", cwd: "/w/shop", status: "stopped", note: true },
+    { id: "b1", cwd: "/w/blog", status: "stopped", note: true },
+  ];
+  const noted = new Set(rows.filter((r) => r.note).map((r) => r.id));
+  const fold = { ...EMPTY_FOLD, folded: ["/w/shop"] };
+  const { listOrder } = projectGroups(rows, new Map(), fold, null);
+
+  it("goes project by project, into folds and Stopped projects", () => {
+    expect(listOrder).toEqual(["a1", "a2", "d1", "b1"]);
+    expect(nextNoted(listOrder, noted, null)).toBe("a2");
+    expect(nextNoted(listOrder, noted, "a2")).toBe("d1");
+    expect(nextNoted(listOrder, noted, "d1")).toBe("b1");
+    expect(nextNoted(listOrder, noted, "b1")).toBe("a2");
+  });
+
+  it("differs from the old single list, which put every running session first", () => {
+    const old = aliveFirst(rows).map((r) => r.id);
+    expect(old).toEqual(["a1", "d1", "a2", "b1"]);
+    expect(nextNoted(old, noted, null)).toBe("d1");
+    expect(nextNoted(listOrder, noted, null)).toBe("a2");
   });
 });

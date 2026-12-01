@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   restartInstance: (id: string) => ipcRenderer.invoke("restart-instance", id),
   duplicateInstance: (id: string, backend?: string) =>
     ipcRenderer.invoke("duplicate-instance", id, backend),
+  newSessionInProject: (cwd: string, backend: string) =>
+    ipcRenderer.invoke("new-session-in-project", cwd, backend),
   forkInstance: (id: string) => ipcRenderer.invoke("fork-instance", id),
   canFork: (id: string) => ipcRenderer.invoke("can-fork", id),
   listInstances: () => ipcRenderer.invoke("list-instances"),

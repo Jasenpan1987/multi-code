@@ -633,6 +633,81 @@ body,
   color: #1f4470;
 }
 
+/* The alerts of the stopped sessions the button hides: the unread badge, smaller. */
+.group-stopped .group-stopped-unread {
+  display: inline-block;
+  min-width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 6px;
+  font-size: 9px;
+  line-height: 12px;
+  vertical-align: 1px;
+  box-shadow: none;
+}
+
+/* "+": a new session in this folder. Shown while the pointer is on the header, and
+   while its menu is open. */
+.group-add {
+  display: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid #7b9cc7;
+  border-radius: 3px;
+  background: #fff;
+  color: #2d5a8a;
+  font: inherit;
+  font-size: 13px;
+  line-height: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.group-head:hover .group-add,
+.group-add[aria-expanded="true"] {
+  display: block;
+}
+
+.group-add:hover {
+  background: #e3edfa;
+}
+
+/* A project being dragged fades; the project it would land next to grows a line along
+   its block's top or bottom edge, over its header and rows. */
+.project-group,
+.group-solo {
+  position: relative;
+}
+
+.project-group[data-dragging="true"],
+.group-solo[data-dragging="true"] {
+  opacity: 0.4;
+}
+
+.project-group[data-drop]::after,
+.group-solo[data-drop]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #4a8ac4;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.project-group[data-drop="before"]::after,
+.group-solo[data-drop="before"]::after {
+  top: -1px;
+}
+
+.project-group[data-drop="after"]::after,
+.group-solo[data-drop="after"]::after {
+  bottom: -1px;
+}
+
 /* In "Stopped projects": nothing runs, so the name steps back. */
 .group-head.dead .group-name {
   color: #5a6f88;
@@ -2486,6 +2561,10 @@ button.secretary-bar-title:hover .secretary-bar-name {
   z-index: 2000;
   min-width: 100px;
   padding: 2px 0;
+  /* ContextMenu keeps it inside the window (menuPlacement); one taller than the
+     window scrolls. */
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
 }
 
 .context-menu-item {
@@ -2507,6 +2586,21 @@ button.secretary-bar-title:hover .secretary-bar-name {
 .context-menu-item.disabled:hover {
   background: transparent;
   color: #999;
+}
+
+/* Why a disabled item can't be picked, under its label. */
+.context-menu-detail {
+  max-width: 240px;
+  margin-top: 1px;
+  font-size: 10px;
+  white-space: normal;
+  color: #888;
+}
+
+.context-menu-sep {
+  height: 1px;
+  margin: 2px 0;
+  background: #d0dbee;
 }
 
 /* Theme toggle button — pinned to the top-right of the draggable titlebar */
@@ -2914,6 +3008,17 @@ button.secretary-bar-title:hover .secretary-bar-name {
 }
 .app-container[data-backend="opencode"] .group-stopped {
   border-color: rgba(31, 122, 61, 0.25);
+}
+.app-container[data-backend="opencode"] .group-add {
+  border-color: #7cc48f;
+  color: #1f7a3d;
+}
+.app-container[data-backend="opencode"] .group-add:hover {
+  background: #e3f5e7;
+}
+.app-container[data-backend="opencode"] .project-group[data-drop]::after,
+.app-container[data-backend="opencode"] .group-solo[data-drop]::after {
+  background: #3a9e54;
 }
 .app-container[data-backend="opencode"] .group-stopped:hover {
   color: #175c2e;
