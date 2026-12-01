@@ -14,6 +14,7 @@ import {
   nameSegments,
   parentFolder,
   pickAction,
+  questionTab,
   rowAction,
   runningAt,
   typedFolder,
@@ -399,6 +400,7 @@ describe("boxIntent", () => {
     metaKey: false,
     isComposing: false,
     keyCode: 0,
+    repeat: false,
     ...more,
   });
   const empty = { value: "", caretAtEnd: true };
@@ -434,6 +436,30 @@ describe("boxIntent", () => {
       expect(boxIntent(key(k, { isComposing: true }), empty, true, true)).toBeNull();
       expect(boxIntent(key(k, { keyCode: 229 }), empty, true, true)).toBeNull();
     }
+  });
+
+  it("picks only with a fresh Enter: a held one's repeats do nothing", () => {
+    expect(boxIntent(key("Enter"), typed, false, true)).toBe("enter");
+    expect(boxIntent(key("Enter", { repeat: true }), typed, false, true)).toBe("none");
+    expect(boxIntent(key("Enter", { repeat: true }), typed, false, true, true)).toBe("none");
+    // Held arrows still move.
+    expect(boxIntent(key("ArrowDown", { repeat: true }), typed, false, true)).toBe("next");
+  });
+
+  it("sends Tab and Shift+Tab to the question's buttons while it shows", () => {
+    expect(boxIntent(key("Tab"), typed, true, true, true)).toBe("question");
+    expect(boxIntent(key("Tab", { shiftKey: true }), typed, true, true, true)).toBe("question-last");
+    // Without the question, Tab still goes in and Shift+Tab is the box's.
+    expect(boxIntent(key("Tab"), typed, true, true, false)).toBe("in");
+    expect(boxIntent(key("Tab", { shiftKey: true }), typed, true, true, false)).toBeNull();
+    expect(boxIntent(key("Tab", { isComposing: true }), typed, true, true, true)).toBeNull();
+  });
+
+  it("goes round Go to it, Start another and the box", () => {
+    expect(questionTab("go-to", false)).toBe("another");
+    expect(questionTab("another", false)).toBe("box");
+    expect(questionTab("another", true)).toBe("go-to");
+    expect(questionTab("go-to", true)).toBe("box");
   });
 
   it("leaves shortcuts with Cmd, Ctrl or Option alone", () => {

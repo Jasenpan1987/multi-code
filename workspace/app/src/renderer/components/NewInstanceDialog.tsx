@@ -9,6 +9,7 @@ import {
   type TypedFolder,
 } from "../../shared/types";
 import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
+import { swallowHeldKeyRepeats } from "./dropFlow";
 import { backendLabel } from "./duplicateOptions";
 import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
 import { contactsByFolder, pickAction, runningAt } from "./folderBrowsing";
@@ -75,14 +76,14 @@ export function NewInstanceDialog({
   const [backend, setBackend] = useState<BackendName>("claude");
   const [error, setError] = useState("");
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
-  // Open folder's "already running here" question (Story A6), and the folder the
-  // builder chose Start another for.
+  // Open folder's "already running here" question (Story A6), and the folder and
+  // backend the builder chose Start another for.
   const [question, setQuestion] = useState<{
     path: string;
     backend: BackendName;
     contact: Instance;
   } | null>(null);
-  const [anotherFor, setAnotherFor] = useState<string | null>(null);
+  const [anotherFor, setAnotherFor] = useState<{ path: string; backend: BackendName } | null>(null);
   const byFolder = useMemo(() => contactsByFolder(instances), [instances]);
   const aliasRef = useRef<HTMLInputElement>(null);
   // Set to put the cursor in Alias once the start that asked for it is over (Alias
@@ -161,7 +162,9 @@ export function NewInstanceDialog({
     if (question && (question.path !== openTarget || question.backend !== backend)) {
       setQuestion(null);
     }
-    if (anotherFor !== null && anotherFor !== openTarget) setAnotherFor(null);
+    if (anotherFor && (anotherFor.path !== openTarget || anotherFor.backend !== backend)) {
+      setAnotherFor(null);
+    }
   }, [question, anotherFor, openTarget, backend]);
 
   useEffect(() => {
@@ -170,11 +173,13 @@ export function NewInstanceDialog({
     aliasRef.current?.focus();
   }, [busy]);
 
-  // Where Open folder points now, for a start to drop its checks' answers when the
-  // builder has moved to another folder or backend while they ran.
-  const pointsAt = useRef({ target: openTarget, backend });
+  // The Open folder start in progress, as a token: a start goes on only while it is
+  // still this one. Another start replaces it, and Open folder pointing at another
+  // folder or backend ends it, for good: pointing back doesn't bring it back.
+  const liveStart = useRef<{ path: string; backend: BackendName } | null>(null);
   useEffect(() => {
-    pointsAt.current = { target: openTarget, backend };
+    const start = liveStart.current;
+    if (start && (start.path !== openTarget || start.backend !== backend)) liveStart.current = null;
   }, [openTarget, backend]);
 
   // The folder git would make, and whether something is there already. Empty folder
@@ -251,6 +256,9 @@ export function NewInstanceDialog({
     window.localStorage.setItem(LAST_MODE_KEY, nextMode);
     // A session started from the browser is a pick: the next New opens beside it.
     if (nextMode === "open") rememberPick(folder);
+    // The Enter that started it, still held, would repeat into the new session's
+    // terminal, where it can answer a question.
+    swallowHeldKeyRepeats(window);
     onSubmit(folder, alias.trim() || undefined, backend);
     reset();
   };
@@ -260,6 +268,8 @@ export function NewInstanceDialog({
     if (!question) return;
     rememberPick(question.path);
     const id = question.contact.id;
+    // As after a start: a held Enter must not go on into that session's terminal.
+    swallowHeldKeyRepeats(window);
     reset();
     onGoTo(id);
   };
@@ -282,23 +292,26 @@ export function NewInstanceDialog({
       setError("Please select a project directory");
       return;
     }
-    const running = runningAt(byFolder, path, backend);
-    const action = pickAction(path, running, question?.path ?? null, another ? path : anotherFor);
-    if (action === "go-to") {
+    const askingFor = question?.backend === backend ? question.path : null;
+    const anotherPath = another ? path : anotherFor?.backend === backend ? anotherFor.path : null;
+    // While the question shows, at once: nothing to look up.
+    if (pickAction(path, null, askingFor, anotherPath) === "go-to") {
       goToRunning();
       return;
     }
-    if (action === "ask" && running) {
-      setQuestion({ path, backend, contact: running });
-      return;
-    }
-    const asked = backend;
-    const stillWanted = () =>
-      pointsAt.current.target === path && pointsAt.current.backend === asked;
+    const mine = { path, backend };
+    liveStart.current = mine;
+    const stillWanted = () => liveStart.current === mine;
     const folder = await exactFolder(path);
     if (!stillWanted()) return;
     if (!folder.exists) {
       setError(notAFolder(folder.path));
+      return;
+    }
+    // By the folder as resolved ("…/app/." is "…/app"), as the contacts' folders are.
+    const running = runningAt(byFolder, folder.path, backend);
+    if (pickAction(path, running, askingFor, anotherPath) === "ask" && running) {
+      setQuestion({ path, backend, contact: running });
       return;
     }
     await startIn(folder.path, "open", stillWanted);
@@ -366,6 +379,13 @@ export function NewInstanceDialog({
       <div
         className="dialog new-instance-dialog"
         onClick={(e) => e.stopPropagation()}
+        // Only a fresh Enter presses anything here: a held one would go on to answer
+        // what its first press opened (the "already running" question, Go to it).
+        onKeyDownCapture={(e) => {
+          if (e.key !== "Enter" || !e.repeat) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onKeyDown={(e) => {
           // 229: a key an input method took (see boxIntent).
           if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -456,7 +476,7 @@ export function NewInstanceDialog({
               onStartAnother={() => {
                 if (!question) return;
                 setQuestion(null);
-                setAnotherFor(question.path);
+                setAnotherFor({ path: question.path, backend: question.backend });
                 void startOn(question.path, true);
               }}
             />
@@ -605,7 +625,14 @@ export function NewInstanceDialog({
             {cloning ? "Cancel clone" : "Cancel"}
           </button>
           {mode === "open" ? (
-            <button className="dialog-btn primary" disabled={busy} onClick={() => void startOn(openTarget)}>
+            <button
+              className="dialog-btn primary"
+              disabled={busy}
+              // Not while a typed path is still looked up (FolderBrowser's Enter waits too).
+              onClick={() => {
+                if (!browser.checking) void startOn(openTarget);
+              }}
+            >
               Create
             </button>
           ) : (

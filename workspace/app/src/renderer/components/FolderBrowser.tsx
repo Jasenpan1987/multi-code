@@ -16,6 +16,7 @@ import {
   moveHighlight,
   nameSegments,
   parentFolder,
+  questionTab,
   rowAction,
   typedFolder,
   unlistedTypedFolder,
@@ -37,6 +38,9 @@ export interface FolderBrowserState {
   // What Create and Enter with no row act on: the highlighted row's folder, else
   // the folder a typed path names, else null.
   target: string | null;
+  // Whether a typed path the list has no row for is still being looked up: until
+  // it answers, the highlight may be a near miss, so Enter and Create wait.
+  checking: boolean;
   setQuery: (text: string) => void;
   goTo: (folder: string) => void;
   goIn: (row: BrowserRow) => void;
@@ -133,6 +137,7 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
       cancelled = true;
     };
   }, [unlisted]);
+  const checking = unlisted !== null && typedChecked?.path !== unlisted;
   const typedIsFolder = unlisted !== null && typedChecked?.path === unlisted && typedChecked.isFolder;
 
   const view = useMemo(
@@ -219,6 +224,7 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
     view,
     highlight,
     target,
+    checking,
     setQuery,
     goTo,
     goIn,
@@ -269,6 +275,9 @@ export function FolderBrowser({
 }: FolderBrowserProps) {
   const { view, highlight, read } = browser;
   const listRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLInputElement>(null);
+  const goToRef = useRef<HTMLButtonElement>(null);
+  const anotherRef = useRef<HTMLButtonElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const crumbs = read && browser.home !== null ? crumbsOf(read.folder, browser.home) : [];
   const viewKey = read ? `${read.folder}\n${read.filter}` : "";
@@ -319,15 +328,24 @@ export function FolderBrowser({
     onStart(row.path);
   };
 
+  // Tab and Shift+Tab go round the question's buttons and the box; Enter on a
+  // button presses it, as on any button.
+  const tabFrom = (from: "go-to" | "another") => (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const to = questionTab(from, e.shiftKey);
+    (to === "box" ? boxRef : to === "go-to" ? goToRef : anotherRef).current?.focus();
+  };
+
   const questionView = question && (
     <div className="fx-ask">
       <span className="grow">
         A {question.backendLabel} session is already running here: <b>{question.name}</b>
       </span>
-      <button className="mini-btn primary" tabIndex={-1} onClick={onGoToRunning}>
+      <button ref={goToRef} className="mini-btn primary" onClick={onGoToRunning} onKeyDown={tabFrom("go-to")}>
         Go to it
       </button>
-      <button className="mini-btn" tabIndex={-1} onClick={onStartAnother}>
+      <button ref={anotherRef} className="mini-btn" onClick={onStartAnother} onKeyDown={tabFrom("another")}>
         Start another
       </button>
     </div>
@@ -347,13 +365,15 @@ export function FolderBrowser({
         metaKey: e.metaKey,
         isComposing: e.nativeEvent.isComposing,
         keyCode: e.keyCode,
+        repeat: e.repeat,
       },
       {
         value: box.value,
         caretAtEnd: box.selectionStart === box.value.length && box.selectionEnd === box.value.length,
       },
       canGoIn(row),
-      browser.folder !== null && parentFolder(browser.folder) !== null
+      browser.folder !== null && parentFolder(browser.folder) !== null,
+      question !== null
     );
     if (intent === null) return;
     e.preventDefault();
@@ -361,7 +381,11 @@ export function FolderBrowser({
     else if (intent === "previous") browser.move(-1);
     else if (intent === "in" && row) browser.goIn(row);
     else if (intent === "up") browser.goUp();
-    else if (intent === "enter") activate(highlight >= 0 ? highlight : null);
+    else if (intent === "question") goToRef.current?.focus();
+    else if (intent === "question-last") anotherRef.current?.focus();
+    // Not on a near miss while a typed path is still looked up: pressed again, it
+    // acts on the answer.
+    else if (intent === "enter" && !browser.checking) activate(highlight >= 0 ? highlight : null);
   };
 
   const now = Date.now();
@@ -374,6 +398,7 @@ export function FolderBrowser({
       </label>
       <div className="fx-input-row">
         <input
+          ref={boxRef}
           id="fx-box"
           type="text"
           className="fx-input"
