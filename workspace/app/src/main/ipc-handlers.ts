@@ -29,6 +29,7 @@ import {
   setSpeechServer,
 } from "./settings-store";
 import type { SavedSecretarySettings, ThemeName } from "./settings-store";
+import { loadSidebarFold, setSidebarFold } from "./settings-store";
 import { testServer } from "./secretary/speech";
 import { secretary, switchMode } from "./secretary";
 import { copyIntoFolder, describePath, displayPath, dropStillWaiting } from "./file-drop";
@@ -177,6 +178,22 @@ export function registerIpcHandlers() {
     }
   );
 
+  // Projects (epic projects). A project drag takes the move, not the resulting
+  // order, for the same reason as move-contact. The folds are the renderer's to
+  // decide; main keeps them in settings.json, and set-sidebar-fold resolves to what
+  // was saved.
+  ipcMain.handle(
+    "move-project",
+    (_event, dragCwd: unknown, targetCwd: unknown, placeBefore: unknown) => {
+      if (typeof dragCwd !== "string" || typeof targetCwd !== "string") {
+        return processManager.listInstances();
+      }
+      return processManager.moveProject(dragCwd, targetCwd, !!placeBefore);
+    }
+  );
+  ipcMain.handle("get-sidebar-fold", () => loadSidebarFold());
+  ipcMain.handle("set-sidebar-fold", (_event, fold: unknown) => setSidebarFold(fold));
+
   ipcMain.handle("start-instance", (_event, id: string) => {
     return processManager.startInstance(id);
   });
@@ -203,8 +220,8 @@ export function registerIpcHandlers() {
   // Since Electron 43 the picker opens in Downloads unless given a folder, and
   // macOS no longer remembers the last one. So it starts where the New browser does
   // (the folder of the last project picked, kept across restarts), or else beside
-  // the newest contact's (the top one: new contacts go first), where the next
-  // project most likely lives too. Its New Folder button is how a new project is
+  // the top contact's, a fair guess before the first pick (new contacts go to the
+  // top of their project, so it isn't always the newest one). Its New Folder button is how a new project is
   // made (epic new-project). Given a start folder, it opens there. A project picked
   // here is remembered as one picked in the browser; Clone into's Browse, the one
   // call with a title, picks where to clone instead and leaves the start alone.
@@ -213,13 +230,13 @@ export function registerIpcHandlers() {
     if (!win) return null;
     const given = typeof startFolder === "string" && startFolder.trim() !== "";
     const titled = typeof title === "string" && title !== "";
-    const newest = processManager.listInstances().at(0);
+    const top = processManager.listInstances().at(0);
     const result = await dialog.showOpenDialog(win, {
       properties: ["openDirectory", "createDirectory"],
       title: titled ? title : "Select project directory",
       defaultPath: given
         ? resolveTypedPath(startFolder)
-        : ((await rememberedStart()) ?? (newest ? dirname(newest.cwd) : undefined)),
+        : ((await rememberedStart()) ?? (top ? dirname(top.cwd) : undefined)),
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     // A start folder that couldn't be saved is not worth losing the pick over.
@@ -264,11 +281,11 @@ export function registerIpcHandlers() {
   // login-shell env git runs with, so Clone doesn't wait for it.
   ipcMain.handle("clone-default-parent", async () => {
     void warmOpencodeShellEnv();
-    const newest = processManager.listInstances().at(0);
+    const top = processManager.listInstances().at(0);
     return (
       lastClonedInto() ??
       (await rememberedStart()) ??
-      (newest ? dirname(newest.cwd) : homedir())
+      (top ? dirname(top.cwd) : homedir())
     );
   });
 

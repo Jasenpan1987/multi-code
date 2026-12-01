@@ -1,5 +1,6 @@
 import type { RemoteStatus } from "./remote-protocol";
 import type { OpencodeViewCommand } from "./replyStart";
+import type { FoldState } from "./projectGroups";
 
 export type BackendName = "claude" | "opencode";
 
@@ -206,6 +207,10 @@ export interface Instance {
   startError?: string;
   // The builder's note on this contact, until they click Got it.
   note?: SessionNote;
+  // The first message the builder typed in its current session, one line, for a
+  // sidebar row still named after its folder (epic projects). Absent when there is
+  // none yet or it can't be read; never sent to the phone.
+  firstMessage?: string;
 }
 
 export type AlertsDegradedReason = "hooks" | "plugin" | "service";
@@ -410,6 +415,20 @@ export interface ElectronAPI {
     targetId: string,
     placeBefore: boolean
   ) => Promise<Instance[]>;
+  // Projects (epic projects; shared/projectGroups.ts). moveProject is one project
+  // drag, applied against the stored order as moveContact is: all of dragCwd's
+  // contacts, in their own order, right before or after targetCwd's project. Returns
+  // the list as stored afterwards, unchanged for a drop in place or a folder no
+  // contact has. The sidebar's folds are kept in settings.json across restarts;
+  // setSidebarFold replaces them whole and resolves to what was saved (entries that
+  // aren't folder strings dropped), and rejects something that isn't a fold state.
+  moveProject: (
+    dragCwd: string,
+    targetCwd: string,
+    placeBefore: boolean
+  ) => Promise<Instance[]>;
+  getSidebarFold: () => Promise<FoldState>;
+  setSidebarFold: (fold: FoldState) => Promise<FoldState>;
   hasRunningInstanceAt: (cwd: string, backend?: BackendName) => Promise<boolean>;
   // Blank resets the name to the folder's. Resolves to the renamed contact.
   setAlias: (id: string, alias: string) => Promise<Instance | null>;
