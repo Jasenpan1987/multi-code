@@ -3,7 +3,15 @@
 // what is folded away, is shared/projectGroups.ts; this is the part only the sidebar
 // needs, out of ContactList so it can be tested without a DOM.
 
-import { projectName, type FoldState } from "../../shared/projectGroups";
+import {
+  moveProjectInOrder,
+  projectName,
+  type FoldState,
+  type GroupInput,
+  type ProjectGroup,
+} from "../../shared/projectGroups";
+import type { BackendAvailability, BackendName } from "../../shared/types";
+import { backendLabel, unavailableReason } from "./duplicateOptions";
 import { firstLine } from "./sessionNotes";
 
 /** What a row's name reads, and whether it is a stand-in, drawn in grey italics. */
@@ -62,6 +70,78 @@ export function showStoppedTitle(hidden: number): string {
 export const HIDE_STOPPED_LABEL = "hide stopped";
 export const HIDE_STOPPED_TITLE = "Fold the stopped sessions away again";
 
+/**
+ * The unread alerts of a project's sessions that aren't drawn: the stopped ones
+ * behind its "N stopped" button, for the small badge on it. A stopped session keeps
+ * the alerts it had when it stopped, and nothing else would show them.
+ */
+export function hiddenUnread<T extends GroupInput>(
+  group: ProjectGroup<T>,
+  unread: ReadonlyMap<string, number>
+): number {
+  const shown = new Set(group.shown.map((s) => s.id));
+  return group.sessions.reduce(
+    (n, s) => n + (shown.has(s.id) ? 0 : (unread.get(s.id) ?? 0)),
+    0
+  );
+}
+
+/**
+ * Whether dropping project `dragCwd` before or after `targetCwd` changes the order of
+ * the projects of its section (`sectionCwds`, in drawn order). The stored order also
+ * holds the other section's projects, so a move can change it and still leave the
+ * section as it was: with stored [R1, S, R2] and R1 dropped before R2, S moves above
+ * R1 but the running projects stay R1, R2. Such a drop sends nothing.
+ */
+export function projectDropChanges(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  sectionCwds: readonly string[],
+  dragCwd: string,
+  targetCwd: string,
+  placeBefore: boolean
+): boolean {
+  const next = moveProjectInOrder(ids, cwdOf, dragCwd, targetCwd, placeBefore);
+  if (next === ids) return false;
+  const inSection = new Set(sectionCwds);
+  const order: string[] = [];
+  for (const id of next) {
+    const cwd = cwdOf(id);
+    if (cwd !== undefined && inSection.has(cwd) && !order.includes(cwd)) order.push(cwd);
+  }
+  return order.some((cwd, i) => cwd !== sectionCwds[i]);
+}
+
+/** One item of a "new session" menu: which tool, what it says, and whether it can. */
+export interface NewSessionChoice {
+  backend: BackendName;
+  label: string;
+  disabled: boolean;
+  /** Why it can't, under the label; absent when it can. */
+  detail?: string;
+}
+
+/**
+ * "New Claude Code session" and "New OpenCode session", from a header's "+" and its
+ * menu, or "… in <project>" from a one-session row's menu. A tool that can't start
+ * (still being checked, not installed, too old) is offered disabled, with the reason.
+ */
+export function newSessionChoices(
+  availability: Readonly<Record<BackendName, BackendAvailability | null>>,
+  project?: string
+): NewSessionChoice[] {
+  return (["claude", "opencode"] as const).map((backend) => {
+    const tool = backendLabel(backend);
+    const reason = unavailableReason(tool, availability[backend]);
+    return {
+      backend,
+      label: `New ${tool} session${project ? ` in ${project}` : ""}`,
+      disabled: reason !== null,
+      ...(reason !== null ? { detail: reason } : {}),
+    };
+  });
+}
+
 /** The tooltip of the "Stopped projects" label: what it holds. */
 export function stoppedProjectsTitle(projects: readonly { sessions: readonly unknown[] }[]): string {
   const sessions = projects.reduce((n, p) => n + p.sessions.length, 0);
@@ -99,4 +179,22 @@ export function setStoppedShown(fold: FoldState, cwd: string, shown: boolean): F
 /** A click on the "Stopped projects" label. */
 export function toggleStoppedProjects(fold: FoldState): FoldState {
   return { ...fold, stoppedProjectsOpen: !fold.stoppedProjectsOpen };
+}
+
+/**
+ * A header's "Fold all other projects": every other project with a header folded,
+ * this one unfolded. One-session projects have no header and stay off the list, so
+ * one that gains a second session isn't folded by surprise.
+ */
+export function foldAllOthers(
+  fold: FoldState,
+  headerCwds: readonly string[],
+  keepCwd: string
+): FoldState {
+  return { ...fold, folded: headerCwds.filter((cwd) => cwd !== keepCwd) };
+}
+
+/** A header's "Unfold all": every header, and "Stopped projects" too. */
+export function unfoldAll(fold: FoldState): FoldState {
+  return { ...fold, folded: [], stoppedProjectsOpen: true };
 }

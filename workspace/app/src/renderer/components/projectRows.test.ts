@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FOLD, type FoldState } from "../../shared/projectGroups";
+import {
+  EMPTY_FOLD,
+  projectGroups,
+  type FoldState,
+  type GroupInput,
+} from "../../shared/projectGroups";
 import {
   NEW_SESSION,
+  foldAllOthers,
+  hiddenUnread,
+  newSessionChoices,
+  projectDropChanges,
+  unfoldAll,
   headerTitle,
   memberRowName,
   namedAfterFolder,
@@ -145,5 +155,125 @@ describe("fold changes", () => {
     setStoppedShown(fold, SHOP, true);
     toggleStoppedProjects(fold);
     expect(fold).toEqual(before);
+  });
+});
+
+describe("hiddenUnread", () => {
+  const rows: GroupInput[] = [
+    { id: "r1", cwd: SHOP, status: "running" },
+    { id: "s1", cwd: SHOP, status: "stopped" },
+    { id: "s2", cwd: SHOP, status: "stopped" },
+  ];
+  const unread = new Map([
+    ["r1", 1],
+    ["s1", 2],
+    ["s2", 3],
+  ]);
+
+  it("sums the alerts of the stopped sessions behind the button", () => {
+    const [shop] = projectGroups(rows, unread, EMPTY_FOLD, null).running;
+    expect(shop.hiddenStopped).toBe(2);
+    expect(hiddenUnread(shop, unread)).toBe(5);
+  });
+
+  it("leaves out a selected stopped session, drawn under the running ones", () => {
+    const [shop] = projectGroups(rows, unread, EMPTY_FOLD, "s1").running;
+    expect(shop.hiddenStopped).toBe(1);
+    expect(hiddenUnread(shop, unread)).toBe(3);
+  });
+
+  it("is 0 with the stopped sessions shown", () => {
+    const shown = { ...EMPTY_FOLD, stoppedShown: [SHOP] };
+    const [shop] = projectGroups(rows, unread, shown, null).running;
+    expect(hiddenUnread(shop, unread)).toBe(0);
+  });
+});
+
+describe("projectDropChanges", () => {
+  // A project is the first letter: r and q run, s doesn't.
+  const byLetter = (id: string) => id[0];
+
+  it("is true for a drop that reorders the section's projects", () => {
+    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "r", "q", false)).toBe(
+      true
+    );
+    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "q", "r", true)).toBe(
+      true
+    );
+  });
+
+  it("is false for a drop that only moves the other section's projects", () => {
+    // R1 before R2 puts S above R1 in the stored order; the running pair stays R, Q.
+    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "r", "q", true)).toBe(
+      false
+    );
+    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "q", "r", false)).toBe(
+      false
+    );
+  });
+
+  it("is false for a drop in place", () => {
+    expect(projectDropChanges(["r1", "q1"], byLetter, ["r", "q"], "r", "r", true)).toBe(false);
+    expect(projectDropChanges(["r1", "q1"], byLetter, ["r", "q"], "r", "q", true)).toBe(false);
+  });
+});
+
+describe("newSessionChoices", () => {
+  it("offers both tools when both can start", () => {
+    expect(newSessionChoices({ claude: { ok: true }, opencode: { ok: true } })).toEqual([
+      { backend: "claude", label: "New Claude Code session", disabled: false },
+      { backend: "opencode", label: "New OpenCode session", disabled: false },
+    ]);
+  });
+
+  it("names the project for a one-session row's menu", () => {
+    expect(
+      newSessionChoices({ claude: { ok: true }, opencode: { ok: true } }, "billing-api").map(
+        (c) => c.label
+      )
+    ).toEqual(["New Claude Code session in billing-api", "New OpenCode session in billing-api"]);
+  });
+
+  it("disables a tool that can't start, with the reason, and one not checked yet", () => {
+    const [claude, opencode] = newSessionChoices({
+      claude: null,
+      opencode: { ok: false, reason: "missing" },
+    });
+    expect(claude).toEqual({
+      backend: "claude",
+      label: "New Claude Code session",
+      disabled: true,
+      detail: "Checking for Claude Code…",
+    });
+    expect(opencode.disabled).toBe(true);
+    expect(opencode.detail).toBe("OpenCode isn't installed.");
+    const [, old] = newSessionChoices({
+      claude: { ok: true },
+      opencode: { ok: false, reason: "outdated", version: "1.9.0" },
+    });
+    expect(old.detail).toMatch(/^OpenCode 1\.9\.0 is too old for Multi-Code\. Upgrade with: /);
+  });
+});
+
+describe("fold all others, unfold all", () => {
+  const fold: FoldState = {
+    folded: ["/work/a", "/work/gone"],
+    stoppedShown: ["/work/b"],
+    stoppedProjectsOpen: false,
+  };
+
+  it("folds every other project with a header and unfolds this one", () => {
+    expect(foldAllOthers(fold, ["/work/a", SHOP, "/work/c"], "/work/a")).toEqual({
+      ...fold,
+      folded: [SHOP, "/work/c"],
+    });
+  });
+
+  it("unfolds every header and opens Stopped projects, the stopped lines as they were", () => {
+    expect(unfoldAll(fold)).toEqual({
+      folded: [],
+      stoppedShown: ["/work/b"],
+      stoppedProjectsOpen: true,
+    });
   });
 });

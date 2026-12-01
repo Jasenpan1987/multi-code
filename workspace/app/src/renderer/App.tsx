@@ -556,6 +556,33 @@ export function App() {
     []
   );
 
+  // One project drag (epic projects), sent and drawn the same way.
+  const handleMoveProject = useCallback(
+    async (dragCwd: string, targetCwd: string, placeBefore: boolean) => {
+      setInstances(await window.electronAPI.moveProject(dragCwd, targetCwd, placeBefore));
+    },
+    []
+  );
+
+  // A fresh session in a project's folder from its header's "+" or a menu (epic
+  // projects): no dialog, no alias. At the top of its project and shown, like a
+  // contact just made with + New.
+  const handleNewSessionInProject = useCallback(
+    async (cwd: string, backend: BackendName): Promise<Instance | null> => {
+      try {
+        const instance = await window.electronAPI.newSessionInProject(cwd, backend);
+        setInstances((prev) => withNewContact(prev, instance));
+        setSelectedId(instance.id);
+        playCoughSound();
+        return instance;
+      } catch (err) {
+        window.alert(ipcErrorMessage(err) || "Could not start the session.");
+        return null;
+      }
+    },
+    []
+  );
+
   const handleStart = useCallback(async (id: string) => {
     const instance = await window.electronAPI.startInstance(id);
     if (instance) {
@@ -1007,6 +1034,8 @@ export function App() {
           onSelect={handleSelect}
           onNew={() => setDialogOpen(true)}
           onMove={handleMove}
+          onMoveProject={handleMoveProject}
+          onNewSession={handleNewSessionInProject}
           onStart={handleStart}
           onRestart={handleRestart}
           onRemove={handleRemove}

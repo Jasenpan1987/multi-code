@@ -401,6 +401,9 @@ export interface ElectronAPI {
   // A new contact on the same project, in a fresh session, on the contact's backend
   // or the one named (epic duplicate-options).
   duplicateInstance: (id: string, backend?: BackendName) => Promise<Instance | null>;
+  // A fresh session in a project's folder, no alias, at the top of its project (epic
+  // projects, the header's "+"). Rejects with a message for a folder no contact has.
+  newSessionInProject: (cwd: string, backend: BackendName) => Promise<Instance>;
   // A new contact whose session starts as a copy of this contact's. Rejects with a
   // message for the builder.
   forkInstance: (id: string) => Promise<Instance>;

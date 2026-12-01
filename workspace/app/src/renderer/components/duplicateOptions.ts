@@ -58,12 +58,25 @@ export function duplicateOptions(
 }
 
 function otherDetail(otherTool: string, other: BackendAvailability | null): string {
-  if (other === null) return `Checking for ${otherTool}…`;
-  if (other.ok) {
-    return `A fresh session in this project, with ${otherTool}. No conversation is carried over.`;
+  return (
+    unavailableReason(otherTool, other) ??
+    `A fresh session in this project, with ${otherTool}. No conversation is carried over.`
+  );
+}
+
+/**
+ * Why a tool can't start a session yet, or null when it can: still being checked, too
+ * old, or not installed. Duplicate's other tool and the sidebar's new-session items
+ * (epic projects) say it the same way.
+ */
+export function unavailableReason(
+  tool: string,
+  availability: BackendAvailability | null
+): string | null {
+  if (availability === null) return `Checking for ${tool}…`;
+  if (availability.ok) return null;
+  if (availability.reason === "outdated") {
+    return `${tool} ${availability.version} is too old for Multi-Code. Upgrade with: ${OPENCODE_UPGRADE_COMMAND}`;
   }
-  if (other.reason === "outdated") {
-    return `${otherTool} ${other.version} is too old for Multi-Code. Upgrade with: ${OPENCODE_UPGRADE_COMMAND}`;
-  }
-  return `${otherTool} isn't installed.`;
+  return `${tool} isn't installed.`;
 }

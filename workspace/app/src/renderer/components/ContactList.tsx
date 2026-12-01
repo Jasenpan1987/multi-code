@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ContextMenu } from "./ContextMenu";
+import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Avatar } from "./Avatar";
 import { RenameSessionDialog } from "./RenameSessionDialog";
 import { DuplicateDialog } from "./DuplicateDialog";
 import type { DuplicateChoice } from "./duplicateOptions";
 import { getTerminal } from "./TerminalView";
+import { vsCodeErrorMessage } from "./QuickActionsSection";
 import { contextFillHue, formatContextPercent, formatTokens } from "./formatTokens";
 import { dropsBefore } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
@@ -14,8 +15,12 @@ import { swallowHeldKeyRepeats } from "./dropFlow";
 import {
   HIDE_STOPPED_LABEL,
   HIDE_STOPPED_TITLE,
+  foldAllOthers,
   headerTitle,
+  hiddenUnread,
   memberRowName,
+  newSessionChoices,
+  projectDropChanges,
   setStoppedShown,
   showStoppedLabel,
   showStoppedTitle,
@@ -23,10 +28,16 @@ import {
   stoppedProjectsTitle,
   toggleProjectFold,
   toggleStoppedProjects,
+  unfoldAll,
 } from "./projectRows";
 import { useSidebarFold } from "../hooks/useSidebarFold";
-import { projectGroups, type ProjectGroup } from "../../shared/projectGroups";
-import type { ContextUsage, Instance } from "../../shared/types";
+import { projectGroups, revealSession, type ProjectGroup } from "../../shared/projectGroups";
+import type {
+  BackendAvailability,
+  BackendName,
+  ContextUsage,
+  Instance,
+} from "../../shared/types";
 
 // The row shows an abbreviated count, plus a percentage **only when the window size
 // is actually known**; the exact figures, the model and the age go in the tooltip.
@@ -77,6 +88,23 @@ function formatUnread(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
 
+// What is being dragged: one session, inside its own project, or a whole project, by
+// its header or by a one-session project's row, among the projects of its section.
+type Drag =
+  | { kind: "session"; id: string }
+  | { kind: "project"; cwd: string; section: Section };
+
+type Section = "running" | "stopped";
+
+// An open menu: a row's right-click, a header's right-click, or a header's "+".
+type Menu =
+  | { kind: "session"; x: number; y: number; instanceId: string }
+  | { kind: "project"; x: number; y: number; cwd: string }
+  | { kind: "add"; x: number; y: number; cwd: string };
+
+type Availability = Readonly<Record<BackendName, BackendAvailability | null>>;
+const UNCHECKED: Availability = { claude: null, opencode: null };
+
 interface ContactListProps {
   instances: Instance[];
   selectedId: string | null;
@@ -94,8 +122,14 @@ interface ContactListProps {
   onRename: (id: string, name: string) => void;
   // Opens the note dialog for this contact (epic session-notes).
   onEditNote: (id: string) => void;
-  // One drag, as an intent: put `dragId` before or after `targetId`.
+  // One session drag, as an intent: `dragId` before or after `targetId`, both in one
+  // project. Main applies it inside the project (moveInProject).
   onMove: (dragId: string, targetId: string, placeBefore: boolean) => void;
+  // One project drag, as an intent: dragCwd's project before or after targetCwd's.
+  onMoveProject: (dragCwd: string, targetCwd: string, placeBefore: boolean) => void;
+  // A fresh session in a project's folder, from a header's "+" or a menu, with no
+  // dialog. Resolves to it once it is listed and shown, or null when it can't start.
+  onNewSession: (cwd: string, backend: BackendName) => Promise<Instance | null>;
   // Folded to a thin strip that unfolds it again; see the fold rules in App.
   folded: boolean;
   onToggleFolded: () => void;
@@ -114,14 +148,16 @@ export function ContactList({
   onRename,
   onEditNote,
   onMove,
+  onMoveProject,
+  onNewSession,
   folded,
   onToggleFolded,
 }: ContactListProps) {
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    instanceId: string;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<Menu | null>(null);
+  // Whether each tool can start, for the new-session items: asked each time a menu
+  // with them opens, so a tool installed meanwhile is offered at once.
+  const [availability, setAvailability] = useState<Availability>(UNCHECKED);
+  const availabilityAsk = useRef(0);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
   // The Remove waiting for the builder to confirm it.
@@ -129,10 +165,11 @@ export function ContactList({
     action: "remove";
     instanceId: string;
   } | null>(null);
-  // Which row is being dragged, and where it would land. `drop` drives the insertion
-  // line, so the user can see the result before letting go.
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [drop, setDrop] = useState<{ id: string; before: boolean } | null>(null);
+  // What is being dragged, and where it would land: a session row (by id) or a
+  // project (by folder), and on which side. `drop` drives the insertion line, so the
+  // builder can see the result before letting go.
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [drop, setDrop] = useState<{ key: string; before: boolean } | null>(null);
   // The bubble with the full name of the row under the pointer, when the sidebar
   // cuts that name short. Placed beside the row, in viewport coordinates.
   const [nameTip, setNameTip] = useState<{
@@ -141,7 +178,7 @@ export function ContactList({
     top: number;
   } | null>(null);
 
-  // The sidebar's folds, kept by main across restarts. Changed only by a click here:
+  // The sidebar's folds, kept by main across restarts. Changed only by the builder:
   // an alert never folds or unfolds anything.
   const { fold, updateFold } = useSidebarFold();
 
@@ -189,7 +226,7 @@ export function ContactList({
   );
 
   const endDrag = () => {
-    setDragId(null);
+    setDrag(null);
     setDrop(null);
   };
 
@@ -212,14 +249,62 @@ export function ContactList({
     );
   }
 
-  const handleContextMenu = (e: React.MouseEvent, instanceId: string) => {
-    e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, instanceId });
+  const storedIds = instances.map((i) => i.id);
+  const cwdById = new Map(instances.map((i) => [i.id, i.cwd]));
+  const cwdOf = (id: string) => cwdById.get(id);
+  const sectionCwds = (section: Section) =>
+    (section === "running" ? grouped.running : grouped.stopped).map((g) => g.cwd);
+  // Every project with a header, for "Fold all other projects".
+  const headerCwds = [...grouped.running, ...grouped.stopped]
+    .filter((g) => g.hasHeader)
+    .map((g) => g.cwd);
+  const projectOf = (cwd: string) =>
+    [...grouped.running, ...grouped.stopped].find((g) => g.cwd === cwd);
+
+  const openMenu = (menu: Menu, withNewSessions: boolean) => {
+    setNameTip(null);
+    setContextMenu(menu);
+    if (!withNewSessions) return;
+    const ask = ++availabilityAsk.current;
+    setAvailability(UNCHECKED);
+    for (const backend of ["claude", "opencode"] as const) {
+      void window.electronAPI
+        .backendAvailability(backend)
+        .catch((): BackendAvailability => ({ ok: false, reason: "missing" }))
+        .then((answer) => {
+          // A menu opened again since asks again; this answer is for the old one.
+          if (availabilityAsk.current === ask) {
+            setAvailability((prev) => ({ ...prev, [backend]: answer }));
+          }
+        });
+    }
   };
 
-  const contextInstance = contextMenu
-    ? instances.find((i) => i.id === contextMenu.instanceId)
-    : null;
+  // A fresh session in that folder, no dialog. Shown once it is in: a folded project
+  // opens for it (revealSession), as for a session selected by a jump.
+  const startNewSession = (cwd: string, backend: BackendName) => {
+    void onNewSession(cwd, backend).then((added) => {
+      if (added) void updateFold((f) => revealSession(f, [...instances, added], added.id));
+    });
+  };
+
+  const newSessionItems = (cwd: string, project?: string): ContextMenuItem[] =>
+    newSessionChoices(availability, project).map((choice) => ({
+      label: choice.label,
+      detail: choice.detail,
+      disabled: choice.disabled,
+      onClick: () => startNewSession(cwd, choice.backend),
+    }));
+
+  const openInVSCode = async (cwd: string) => {
+    const result = await window.electronAPI.openInVSCode(cwd);
+    if (!result.ok) window.alert(vsCodeErrorMessage(result.error));
+  };
+
+  const contextInstance =
+    contextMenu?.kind === "session"
+      ? instances.find((i) => i.id === contextMenu.instanceId)
+      : null;
   const renameInstance = renameId
     ? instances.find((i) => i.id === renameId)
     : null;
@@ -229,7 +314,8 @@ export function ContactList({
   const duplicateInstance = duplicateId
     ? instances.find((i) => i.id === duplicateId)
     : null;
-  const dragged = dragId ? instances.find((i) => i.id === dragId) : undefined;
+  const draggedSession =
+    drag?.kind === "session" ? instances.find((i) => i.id === drag.id) : undefined;
   const noted = new Set(instances.filter((i) => i.note).map((i) => i.id));
 
   // The "N notes" line: the next noted session after the shown one, in list order,
@@ -244,10 +330,30 @@ export function ContactList({
     requestAnimationFrame(() => getTerminal(id)?.focus());
   };
 
-  // One session's row. "member": under a project header, indented and a bit shorter,
-  // named by the session itself (memberRowName). "solo": a one-session project's row,
-  // with the project's name under the session's when they differ.
-  const renderRow = (inst: Instance, kind: "member" | "solo") => {
+  const startDrag = (e: React.DragEvent, next: Drag, payload: string) => {
+    // A row's drag would bubble to its project's wrapper, which starts nothing.
+    e.stopPropagation();
+    setNameTip(null);
+    setDrag(next);
+    e.dataTransfer.effectAllowed = "move";
+    // Some data is required or Firefox-style browsers cancel the drag; harmless in
+    // Electron and it makes the payload self-describing.
+    e.dataTransfer.setData("text/plain", payload);
+  };
+
+  // Over a place the drag can land: the line goes on the side the pointer is on.
+  // Without preventDefault the drop event never fires at all.
+  const overDrop = (e: React.DragEvent<HTMLElement>, key: string, before: boolean) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDrop((prev) => (prev?.key === key && prev.before === before ? prev : { key, before }));
+  };
+
+  // One session's row. "member": under a project header, indented and shorter,
+  // named by the session itself (memberRowName); drags inside its project. "solo": a
+  // one-session project's row, with the project's name under the session's when they
+  // differ; dragging it moves the project.
+  const renderRow = (inst: Instance, kind: "member" | "solo", section: Section) => {
     const label =
       kind === "member" ? memberRowName(inst) : { text: inst.name, placeholder: false };
     const projectLine = kind === "solo" ? soloProjectLine(inst) : null;
@@ -256,17 +362,20 @@ export function ContactList({
         {label.text}
       </span>
     );
-    // Drags move a session inside its own project only, and among rows of its own
-    // state: a running row dropped among stopped ones would go back up at once. A
-    // one-session project has nowhere to go yet (moving projects is T-1409's).
-    const draggable = kind === "member";
     return (
       <div
         key={inst.id}
         className={`contact-item ${selectedId === inst.id ? "selected" : ""} ${inst.status === "stopped" ? "stopped" : ""} ${unreadCounts.has(inst.id) ? "unread" : ""}`}
         data-id={inst.id}
         onClick={() => onSelect(inst.id)}
-        onContextMenu={(e) => handleContextMenu(e, inst.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          // A one-session project has no header, so its row offers what one would.
+          openMenu(
+            { kind: "session", x: e.clientX, y: e.clientY, instanceId: inst.id },
+            kind === "solo"
+          );
+        }}
         onMouseEnter={(e) => {
           const name = e.currentTarget.querySelector<HTMLElement>(".contact-name");
           // Only a name the sidebar cuts short gets a bubble. Measured here,
@@ -280,35 +389,36 @@ export function ContactList({
           });
         }}
         onMouseLeave={() => setNameTip(null)}
-        draggable={draggable}
-        data-dragging={dragId === inst.id ? "true" : undefined}
-        data-drop={drop?.id === inst.id ? (drop.before ? "before" : "after") : undefined}
-        onDragStart={(e) => {
-          if (!draggable) return;
-          setNameTip(null);
-          setDragId(inst.id);
-          e.dataTransfer.effectAllowed = "move";
-          // Some data is required or Firefox-style browsers cancel the drag;
-          // harmless in Electron and it makes the payload self-describing.
-          e.dataTransfer.setData("text/plain", inst.id);
-        }}
+        draggable
+        data-dragging={drag?.kind === "session" && drag.id === inst.id ? "true" : undefined}
+        data-drop={
+          drag?.kind === "session" && drop?.key === inst.id
+            ? drop.before
+              ? "before"
+              : "after"
+            : undefined
+        }
+        onDragStart={(e) =>
+          kind === "solo"
+            ? startDrag(e, { kind: "project", cwd: inst.cwd, section }, inst.cwd)
+            : startDrag(e, { kind: "session", id: inst.id }, inst.id)
+        }
         onDragOver={(e) => {
-          if (!dragged || dragged.id === inst.id) return;
-          if (inst.cwd !== dragged.cwd || inst.status !== dragged.status) return;
-          // Without preventDefault the drop event never fires at all.
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          const before = dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect());
-          setDrop((prev) =>
-            prev?.id === inst.id && prev.before === before ? prev : { id: inst.id, before }
-          );
+          // Only among rows of its own project and its own state: a running row
+          // dropped among stopped ones would go back up at once. Main refuses a
+          // drop in another project anyway. A project drag goes on to the wrapper.
+          if (!draggedSession || draggedSession.id === inst.id) return;
+          if (inst.cwd !== draggedSession.cwd || inst.status !== draggedSession.status) return;
+          e.stopPropagation();
+          overDrop(e, inst.id, dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect()));
         }}
         onDrop={(e) => {
+          if (drag?.kind !== "session") return;
           e.preventDefault();
-          if (!dragId || !drop) return endDrag();
+          e.stopPropagation();
           // Only the intent goes across. The main process applies it to the
           // order it actually has stored — see moveInstance.
-          onMove(dragId, drop.id, drop.before);
+          if (drop) onMove(drag.id, drop.key, drop.before);
           endDrag();
         }}
         onDragEnd={endDrag}
@@ -380,22 +490,54 @@ export function ContactList({
     );
   };
 
+  // A project's drop target, its whole block: a project lands before or after
+  // another of its own section, and the line runs along the block's top or bottom
+  // edge. A drop that leaves the section's order as it was shows no line and sends
+  // nothing (projectDropChanges).
+  const projectDropProps = (g: ProjectGroup<Instance>, section: Section) => ({
+    "data-cwd": g.cwd,
+    "data-dragging":
+      drag?.kind === "project" && drag.cwd === g.cwd ? ("true" as const) : undefined,
+    "data-drop":
+      drag?.kind === "project" && drop?.key === g.cwd
+        ? drop.before
+          ? ("before" as const)
+          : ("after" as const)
+        : undefined,
+    onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      if (drag?.kind !== "project" || drag.section !== section || drag.cwd === g.cwd) return;
+      const before = dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect());
+      if (!projectDropChanges(storedIds, cwdOf, sectionCwds(section), drag.cwd, g.cwd, before)) {
+        setDrop(null);
+        return;
+      }
+      overDrop(e, g.cwd, before);
+    },
+    onDrop: (e: React.DragEvent<HTMLElement>) => {
+      if (drag?.kind !== "project") return;
+      e.preventDefault();
+      if (drop) onMoveProject(drag.cwd, drop.key, drop.before);
+      endDrag();
+    },
+  });
+
   // One project. With one session it is that session's row alone; with more, a
   // header the builder folds with a click, then its rows. Unfolded, the header's
   // right side has "N stopped" or "hide stopped" when the project runs and has
   // stopped sessions. Folded, it sums up what it hides: the count, the unread total,
-  // a dot while one works, and a mark when the session shown is inside.
-  const renderProject = (g: ProjectGroup<Instance>, running: boolean) => {
+  // a dot while one works, and a mark when the session shown is inside. Hovering it
+  // shows "+", a new session in that folder.
+  const renderProject = (g: ProjectGroup<Instance>, section: Section) => {
     if (!g.hasHeader) {
       if (g.shown.length === 0) return null;
       return (
-        <div key={g.cwd} className="group-solo" data-cwd={g.cwd}>
-          {g.shown.map((inst) => renderRow(inst, "solo"))}
+        <div key={g.cwd} className="group-solo" {...projectDropProps(g, section)}>
+          {g.shown.map((inst) => renderRow(inst, "solo", section))}
         </div>
       );
     }
-    // The header's own button: a click on it opens or closes the stopped rows and
-    // leaves the header's fold alone.
+    const hidden = hiddenUnread(g, unreadCounts);
+    // The header's own buttons: a click on one leaves the header's fold alone.
     const stoppedButton = (shown: boolean, label: string, title: string) => (
       <button
         type="button"
@@ -407,23 +549,34 @@ export function ContactList({
         }}
       >
         {label}
+        {/* Alerts of the stopped sessions it hides, which nothing else shows. */}
+        {shown && hidden > 0 && (
+          <span className="unread-badge group-stopped-unread">{formatUnread(hidden)}</span>
+        )}
       </button>
     );
+    const addOpen = contextMenu?.kind === "add" && contextMenu.cwd === g.cwd;
     return (
-      <div key={g.cwd} className="project-group" data-cwd={g.cwd}>
+      <div key={g.cwd} className="project-group" {...projectDropProps(g, section)}>
         <div
-          className={`group-head${running ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
+          className={`group-head${section === "running" ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
           role="button"
           aria-expanded={!g.folded}
           title={headerTitle(g.cwd, g.holdsSelected)}
           onClick={() => void updateFold((f) => toggleProjectFold(f, g.cwd))}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openMenu({ kind: "project", x: e.clientX, y: e.clientY, cwd: g.cwd }, true);
+          }}
+          draggable
+          onDragStart={(e) => startDrag(e, { kind: "project", cwd: g.cwd, section }, g.cwd)}
+          onDragEnd={endDrag}
         >
           <span className="group-chevron" aria-hidden="true">
             {g.folded ? "▶" : "▼"}
           </span>
           <span className="group-name">{g.name}</span>
           {g.folded && <span className="group-count">{g.sessions.length}</span>}
-          {/* Right side. Room is left after these for a hover "+" (T-1409). */}
           <span className="group-tail">
             {g.folded && g.working && (
               <span className="group-working" title="A session is working" />
@@ -439,16 +592,87 @@ export function ContactList({
                 showStoppedTitle(g.hiddenStopped)
               )}
             {g.stoppedOpen && stoppedButton(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
+            <button
+              type="button"
+              className="group-add"
+              title={`New session in ${g.name}`}
+              aria-label={`New session in ${g.name}`}
+              aria-expanded={addOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                // Under the header, from the button's left edge. A button not drawn
+                // (no hover: a click from a script) measures 0, so the header's
+                // right edge stands in.
+                const at = e.currentTarget.getBoundingClientRect();
+                const head = e.currentTarget.closest(".group-head")?.getBoundingClientRect();
+                const x = at.width > 0 ? at.left : (head?.right ?? 0) - 20;
+                openMenu({ kind: "add", x, y: (head?.bottom ?? at.bottom) + 1, cwd: g.cwd }, true);
+              }}
+            >
+              +
+            </button>
           </span>
         </div>
         {!g.folded && (
-          <div className="group-body">{g.shown.map((inst) => renderRow(inst, "member"))}</div>
+          <div className="group-body">
+            {g.shown.map((inst) => renderRow(inst, "member", section))}
+          </div>
         )}
       </div>
     );
   };
 
   const stoppedUnread = grouped.stopped.reduce((n, g) => n + g.unread, 0);
+
+  // The open menu's items.
+  const menuItems = (menu: Menu): ContextMenuItem[] => {
+    if (menu.kind === "add") return newSessionItems(menu.cwd);
+    if (menu.kind === "project") {
+      const cwd = menu.cwd;
+      return [
+        ...newSessionItems(cwd),
+        {
+          label: "Fold all other projects",
+          separatorBefore: true,
+          onClick: () => void updateFold((f) => foldAllOthers(f, headerCwds, cwd)),
+        },
+        { label: "Unfold all", onClick: () => void updateFold(unfoldAll) },
+        {
+          label: "Open in VS Code",
+          separatorBefore: true,
+          onClick: () => void openInVSCode(cwd),
+        },
+      ];
+    }
+    if (!contextInstance) return [];
+    const id = menu.instanceId;
+    const project = projectOf(contextInstance.cwd);
+    const solo = project !== undefined && !project.hasHeader;
+    const inProject = solo
+      ? newSessionItems(contextInstance.cwd, project.name).map((item, i) =>
+          i === 0 ? { ...item, separatorBefore: true } : item
+        )
+      : [];
+    return [
+      { label: "Rename…", onClick: () => setRenameId(id) },
+      {
+        label: contextInstance.note ? "Edit note…" : "Leave a note…",
+        onClick: () => onEditNote(id),
+      },
+      { label: "Duplicate…", onClick: () => setDuplicateId(id) },
+      ...inProject,
+      {
+        label: "Restart",
+        separatorBefore: solo,
+        onClick: () => onRestart(id),
+        disabled: contextInstance.status === "running",
+      },
+      {
+        label: "Remove…",
+        onClick: () => setConfirm({ action: "remove", instanceId: id }),
+      },
+    ];
+  };
 
   return (
     <aside className="sidebar">
@@ -478,7 +702,7 @@ export function ContactList({
           <div className="sidebar-placeholder">No instances</div>
         ) : (
           <>
-            {grouped.running.map((g) => renderProject(g, true))}
+            {grouped.running.map((g) => renderProject(g, "running"))}
             {/* Projects with nothing running, folded by default. One whose session
                 starts goes back up to its place among the running ones. */}
             {grouped.stopped.length > 0 && (
@@ -503,7 +727,7 @@ export function ContactList({
               </div>
             )}
             {grouped.stoppedProjectsOpen &&
-              grouped.stopped.map((g) => renderProject(g, false))}
+              grouped.stopped.map((g) => renderProject(g, "stopped"))}
           </>
         )}
       </div>
@@ -523,35 +747,12 @@ export function ContactList({
         </div>
       )}
 
-      {contextMenu && contextInstance && (
+      {contextMenu && (contextMenu.kind !== "session" || contextInstance) && (
         <ContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}
-          items={[
-            {
-              label: "Rename…",
-              onClick: () => setRenameId(contextMenu.instanceId),
-            },
-            {
-              label: contextInstance.note ? "Edit note…" : "Leave a note…",
-              onClick: () => onEditNote(contextMenu.instanceId),
-            },
-            {
-              label: "Duplicate…",
-              onClick: () => setDuplicateId(contextMenu.instanceId),
-            },
-            {
-              label: "Restart",
-              onClick: () => onRestart(contextMenu.instanceId),
-              disabled: contextInstance.status === "running",
-            },
-            {
-              label: "Remove…",
-              onClick: () =>
-                setConfirm({ action: "remove", instanceId: contextMenu.instanceId }),
-            },
-          ]}
+          items={menuItems(contextMenu)}
         />
       )}
 
