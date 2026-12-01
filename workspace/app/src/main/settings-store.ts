@@ -22,6 +22,9 @@ export interface Settings {
   // absolute folder, which may be outside the project. Kept here, never in the
   // project. Two contacts on one project share their entry.
   dropFolders: Record<string, string>;
+  // The folder the last project was picked from (New dialog's browser or Browse…),
+  // where the browser and the pickers start next; null before the first pick.
+  lastPickedParent: string | null;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +33,7 @@ const DEFAULT_SETTINGS: Settings = {
   secretaryMode: false,
   speechServerUrl: "",
   dropFolders: {},
+  lastPickedParent: null,
 };
 
 const SETTINGS_PATH = path.join(app.getPath("userData"), "settings.json");
@@ -70,6 +74,10 @@ export function loadSettings(): Settings {
         speechServerUrl:
           typeof data?.speechServerUrl === "string" ? data.speechServerUrl : "",
         dropFolders: dropFoldersOf(data?.dropFolders),
+        lastPickedParent:
+          typeof data?.lastPickedParent === "string" && path.isAbsolute(data.lastPickedParent)
+            ? data.lastPickedParent
+            : null,
       };
     }
   } catch {
@@ -111,6 +119,25 @@ export function setDropFolder(projectDir: string, folder: string): void {
     ...current,
     dropFolders: { ...current.dropFolders, [projectDir]: folder },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Where the New dialog's browser starts (epic projects)
+// ---------------------------------------------------------------------------
+
+export function loadLastPickedParent(): string | null {
+  return loadSettings().lastPickedParent;
+}
+
+// Merged into what is saved, as setDropFolder is. Not written when unchanged, so
+// picking the next project from the same folder leaves the file alone.
+export function setLastPickedParent(folder: string): void {
+  if (typeof folder !== "string" || !path.isAbsolute(folder)) {
+    throw new TypeError("the picked folder's parent must be an absolute path");
+  }
+  const current = loadSettings();
+  if (current.lastPickedParent === folder) return;
+  saveSettings({ ...current, lastPickedParent: folder });
 }
 
 // ---------------------------------------------------------------------------

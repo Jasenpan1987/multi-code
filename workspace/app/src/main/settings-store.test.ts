@@ -48,6 +48,7 @@ describe("secretary settings", () => {
       secretaryMode: false,
       speechServerUrl: "",
       dropFolders: {},
+      lastPickedParent: null,
     });
     expect(loadSecretarySettings()).toEqual({
       secretaryMode: false,
@@ -80,6 +81,7 @@ describe("secretary settings", () => {
       secretaryMode: false,
       speechServerUrl: "",
       dropFolders: {},
+      lastPickedParent: null,
     });
   });
 });

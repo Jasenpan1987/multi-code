@@ -13,6 +13,8 @@ export interface AppSettings {
   // Project directory → its default drop folder. The drop flow reads one through
   // getDropFolder, which also says whether it still exists.
   dropFolders: Record<string, string>;
+  // Where the New dialog's browser starts, as saved; read it through browseStart.
+  lastPickedParent: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -307,6 +309,30 @@ export interface TypedFolder {
   kind: "directory" | "file" | "missing";
 }
 
+// One subfolder in the New dialog's browser (epic projects). `changedAt` (ms since
+// epoch) is the newer of the folder's own time and its `.git/index`. `isRepo`: a
+// `.git` folder or file (a worktree) is there. `hasFolders`: it has folders inside
+// other than hidden ones and node_modules. A folder that can't be read, or that
+// macOS asks permission for (Desktop, Documents, Downloads, iCloud Drive, a volume),
+// isn't looked into: it has its own time, isRepo false and hasFolders true, so a
+// click goes in.
+export interface FolderEntry {
+  name: string;
+  changedAt: number; // ms since epoch
+  isRepo: boolean;
+  hasFolders: boolean;
+}
+
+// A folder as the browser lists it: its subfolders (files, hidden folders,
+// node_modules and the home folder's Library left out), or that it can't be read,
+// or that there is no folder there.
+// path: absolute, no trailing slash ("/" for the root). display: the same with the
+// home folder written as "~" ("~", "~/code/work"). parent: absolute, null at "/".
+export type FolderListing =
+  | { kind: "ok"; path: string; display: string; parent: string | null; entries: FolderEntry[] }
+  | { kind: "unreadable"; path: string; display: string; parent: string | null }
+  | { kind: "missing"; path: string; display: string };
+
 // git's latest progress line, and its percentage when the line has one.
 export interface CloneProgress {
   line: string;
@@ -393,14 +419,25 @@ export interface ElectronAPI {
   // The ids of the contacts that had a note when this run of Multi-Code first
   // asked, for the startup bar. Every later call in the same run gets [].
   takeStartupNotes: () => Promise<string[]>;
-  // The project picker, able to make a new folder. With `startFolder` it opens
-  // there (with `title` above it) and leaves where the next plain call opens alone.
+  // The project picker, able to make a new folder. It opens at `startFolder`, else
+  // where the New browser starts. A pick is remembered as rememberPick does, unless
+  // the call gives a `title`: that is Clone into's picker, choosing where to clone
+  // rather than a project.
   selectDirectory: (startFolder?: string, title?: string) => Promise<string | null>;
+  // The New dialog's folder browser (epic projects). listFolder accepts "~", "~/x" or
+  // an absolute path, taken as given (not trimmed), and never rejects for anything
+  // on disk. browseStart is the
+  // folder the last pick was in (or the nearest one above it that exists), else the
+  // home folder. rememberPick saves the folder the picked one is in, kept across
+  // restarts; every start from the browser and every "Go to it" calls it.
+  listFolder: (path: string) => Promise<FolderListing>;
+  browseStart: () => Promise<string>; // absolute path
+  rememberPick: (pickedFolder: string) => Promise<void>;
   // New project (epic new-project). checkFolder resolves a typed path; cloneRepo
   // resolves when git has finished, failed or been cancelled, reporting progress on
   // onCloneProgress meanwhile; one clone at a time. cloneDefaultParent is where
-  // "Clone into" starts: the folder cloned into last, else next to the last folder
-  // picked, else next to the newest contact, else home.
+  // "Clone into" starts: the folder cloned into last, else where the New browser
+  // starts, else next to the newest contact, else home.
   checkFolder: (path: string) => Promise<TypedFolder>;
   cloneRepo: (url: string, parent: string, folderName: string) => Promise<CloneResult>;
   cancelClone: () => Promise<void>;

@@ -34,6 +34,7 @@ import { secretary, switchMode } from "./secretary";
 import { copyIntoFolder, describePath, displayPath, dropStillWaiting } from "./file-drop";
 import { debugTrace } from "./debug-trace";
 import { cancelClone, checkFolder, cloneRepo, lastClonedInto, resolveTypedPath } from "./new-project";
+import { browseStart, listFolder, rememberPick, rememberedStart } from "./folder-list";
 import type {
   DiffSide,
   DropCopyOutcome,
@@ -54,8 +55,6 @@ import QRCode from "qrcode";
 
 // Per-process counter to disambiguate temp image filenames within the same ms.
 let tempImageCounter = 0;
-// Where the project picker opens next; see select-directory.
-let lastPickedParent: string | undefined;
 // Filenames produced by save-clipboard-image; used to gate delete-temp-image.
 const TEMP_IMAGE_NAME = /^multicode-paste-\d+-\d+\.png$/;
 
@@ -202,26 +201,47 @@ export function registerIpcHandlers() {
   ipcMain.handle("take-startup-notes", () => processManager.takeStartupNotes());
 
   // Since Electron 43 the picker opens in Downloads unless given a folder, and
-  // macOS no longer remembers the last one. So it starts beside the last project
-  // picked, or else beside the newest contact's (the top one: new contacts go
-  // first), where the next project most likely lives too. Its New Folder button is how a new project is made (epic
-  // new-project). Given a start folder ("Clone into"'s Browse), it opens there and
-  // leaves the next plain call's start alone.
+  // macOS no longer remembers the last one. So it starts where the New browser does
+  // (the folder of the last project picked, kept across restarts), or else beside
+  // the newest contact's (the top one: new contacts go first), where the next
+  // project most likely lives too. Its New Folder button is how a new project is
+  // made (epic new-project). Given a start folder, it opens there. A project picked
+  // here is remembered as one picked in the browser; Clone into's Browse, the one
+  // call with a title, picks where to clone instead and leaves the start alone.
   ipcMain.handle("select-directory", async (_event, startFolder?: unknown, title?: unknown) => {
     const win = BrowserWindow.getFocusedWindow();
     if (!win) return null;
     const given = typeof startFolder === "string" && startFolder.trim() !== "";
+    const titled = typeof title === "string" && title !== "";
     const newest = processManager.listInstances().at(0);
     const result = await dialog.showOpenDialog(win, {
       properties: ["openDirectory", "createDirectory"],
-      title: typeof title === "string" && title !== "" ? title : "Select project directory",
+      title: titled ? title : "Select project directory",
       defaultPath: given
         ? resolveTypedPath(startFolder)
-        : (lastPickedParent ?? (newest ? dirname(newest.cwd) : undefined)),
+        : ((await rememberedStart()) ?? (newest ? dirname(newest.cwd) : undefined)),
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    if (!given) lastPickedParent = dirname(result.filePaths[0]);
+    // A start folder that couldn't be saved is not worth losing the pick over.
+    if (!titled) {
+      try {
+        rememberPick(result.filePaths[0]);
+      } catch (err) {
+        debugTrace(`[select-directory] could not remember the pick: ${String(err)}`);
+      }
+    }
     return result.filePaths[0];
+  });
+
+  // The New dialog's folder browser (epic projects). See main/folder-list.ts.
+  ipcMain.handle("list-folder", (_event, path: unknown) => {
+    if (typeof path !== "string") throw new TypeError("path must be a string");
+    return listFolder(path);
+  });
+  ipcMain.handle("browse-start", () => browseStart());
+  ipcMain.handle("remember-pick", (_event, pickedFolder: unknown) => {
+    if (typeof pickedFolder !== "string") throw new TypeError("the picked folder must be a string");
+    rememberPick(pickedFolder);
   });
 
   // New project (epic new-project). See main/new-project.ts.
@@ -242,10 +262,14 @@ export function registerIpcHandlers() {
   ipcMain.handle("clone-cancel", () => cancelClone());
   // Asked as the dialog opens, which is also the moment to start reading the
   // login-shell env git runs with, so Clone doesn't wait for it.
-  ipcMain.handle("clone-default-parent", () => {
+  ipcMain.handle("clone-default-parent", async () => {
     void warmOpencodeShellEnv();
     const newest = processManager.listInstances().at(0);
-    return lastClonedInto() ?? lastPickedParent ?? (newest ? dirname(newest.cwd) : homedir());
+    return (
+      lastClonedInto() ??
+      (await rememberedStart()) ??
+      (newest ? dirname(newest.cwd) : homedir())
+    );
   });
 
   ipcMain.handle("get-git-status", async (_event, id: string) => {
