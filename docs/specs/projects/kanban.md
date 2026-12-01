@@ -249,7 +249,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1409: Drag, the `+` button, and the menus
 - **Type:** feature
-- **Status:** in-progress (worktree ../multi-code-t1407, branch vs/t-1409)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B4, B5
 - **Description:** In `ContactList.tsx`: drag a header, or a one-session row, to move the
   project among the projects of its section (`move-project`); drag a session to move it
@@ -270,7 +270,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1410: The keys and jumps across projects
 - **Type:** feature
-- **Status:** in-progress (worktree ../multi-code-t1407, branch vs/t-1409)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B6
 - **Description:** `Cmd+1`…`Cmd+9` and the digits shown while Cmd is held follow the
   visible session rows of T-1405, top to bottom. `Option+Shift+↓/↑` and the "N notes"
@@ -287,7 +287,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1411: QA in a dev build
 - **Type:** qa
-- **Status:** backlog
+- **Status:** ready
 - **Story:** all
 - **Description:** In an isolated dev instance (`--user-data-dir=/tmp/...`, fake contacts
   in the builder's shape, a temp folder tree with a shared-prefix folder of 80 and one of
@@ -327,3 +327,7 @@ a `+` per project, and the keys working across projects.
   progress. T-1409 and T-1410 started.
 - 2026-12-02: T-1404 review fixes merged (held Enter never reaches the CLI; Start another by
   keyboard; start checks keyed by folder and backend, normalised, tokened).
+- 2026-12-02: T-1409 and T-1410 done (GPT review: a late jump yields to a newer selection;
+  menus stay inside the window). All of M1 and M2 is merged into `projects`. Stopped for the
+  day at the builder's request. Next: T-1411 (QA in a dev build), then a review-loop over the
+  whole epic, then the builder's check and the release.
