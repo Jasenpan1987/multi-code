@@ -41,7 +41,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1401: List a folder, and remember where the browser starts
 - **Type:** data
-- **Status:** in-progress (worktree ../multi-code-t1401)
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** A1, A2, A3
 - **Description:** A new main-process module (e.g. `main/folder-list.ts`) and IPC for the
   New dialog's browser. `list-folder(path)` resolves `~`, and returns the folder's path,
@@ -98,7 +98,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1403: The browser in Open folder mode, and moving through folders
 - **Type:** feature
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1403)
 - **Story:** A1, A3, A4, A7
 - **Description:** In `NewInstanceDialog.tsx`, Open folder mode replaces the Project
   Directory field with the browser: the Project box (focused on open, placeholder "Filter
@@ -312,3 +312,6 @@ a `+` per project, and the keys working across projects.
 - 2026-12-02: T-1405 done (58 tests; GPT review: no findings). Builder's folds win over the
   selected session; jumps call `revealSession` (decisions file). T-1406 started.
 - 2026-12-02: T-1402 done (32 tests; GPT review: per-letter case folding, no `~name`).
+- 2026-12-02: T-1401 done (28 tests; GPT review + supervisor: no reads inside macOS-protected
+  folders, `~/Library` hidden at home, no trimming in main). The order check on the builder's
+  real folders is left to the builder (the permission check refused it). T-1403 started.
