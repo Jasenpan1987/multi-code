@@ -312,8 +312,10 @@ export interface TypedFolder {
 // One subfolder in the New dialog's browser (epic projects). `changedAt` (ms since
 // epoch) is the newer of the folder's own time and its `.git/index`. `isRepo`: a
 // `.git` folder or file (a worktree) is there. `hasFolders`: it has folders inside
-// other than hidden ones and node_modules (also true when it can't be read, so a
-// click goes in and says so).
+// other than hidden ones and node_modules. A folder that can't be read, or that
+// macOS asks permission for (Desktop, Documents, Downloads, iCloud Drive, a volume),
+// isn't looked into: it has its own time, isRepo false and hasFolders true, so a
+// click goes in.
 export interface FolderEntry {
   name: string;
   changedAt: number; // ms since epoch
@@ -321,8 +323,9 @@ export interface FolderEntry {
   hasFolders: boolean;
 }
 
-// A folder as the browser lists it: its subfolders (files, hidden folders and
-// node_modules left out), or that it can't be read, or that there is no folder there.
+// A folder as the browser lists it: its subfolders (files, hidden folders,
+// node_modules and the home folder's Library left out), or that it can't be read,
+// or that there is no folder there.
 // path: absolute, no trailing slash ("/" for the root). display: the same with the
 // home folder written as "~" ("~", "~/code/work"). parent: absolute, null at "/".
 export type FolderListing =
@@ -422,7 +425,8 @@ export interface ElectronAPI {
   // rather than a project.
   selectDirectory: (startFolder?: string, title?: string) => Promise<string | null>;
   // The New dialog's folder browser (epic projects). listFolder accepts "~", "~/x" or
-  // an absolute path and never rejects for anything on disk. browseStart is the
+  // an absolute path, taken as given (not trimmed), and never rejects for anything
+  // on disk. browseStart is the
   // folder the last pick was in (or the nearest one above it that exists), else the
   // home folder. rememberPick saves the folder the picked one is in, kept across
   // restarts; every start from the browser and every "Go to it" calls it.

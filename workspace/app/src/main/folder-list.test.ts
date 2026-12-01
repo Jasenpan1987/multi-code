@@ -1,6 +1,8 @@
 // The New dialog's folder browser: what one folder lists, and where the browser
 // starts. Everything runs in temp folders: a made-up home folder passed in, and a
 // temp userData behind settings-store, never the real HOME or the real settings.
+// fs/promises is watched (every path stat, lstat or readdir is given), and can be
+// told to fail one call with an error code.
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
@@ -11,13 +13,36 @@ import path from "path";
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "multicode folders-"));
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "multicode home-"));
 
+const fsWatch = vi.hoisted(() => ({
+  paths: [] as string[],
+  // "readdir:<path>" or "stat:<path>" → the error code that call fails with.
+  fail: new Map<string, string>(),
+}));
+
 vi.mock("electron", () => ({
   app: { getPath: () => userData },
 }));
 
-const { browseStart, displayOf, listFolder, rememberPick, rememberedStart } = await import(
-  "./folder-list"
-);
+vi.mock("fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("fs/promises")>();
+  const watched =
+    <F extends (target: any, ...rest: any[]) => Promise<unknown>>(name: string, fn: F) =>
+    (target: any, ...rest: any[]) => {
+      fsWatch.paths.push(String(target));
+      const code = fsWatch.fail.get(`${name}:${String(target)}`);
+      if (code) return Promise.reject(Object.assign(new Error(`${code}, ${name}`), { code }));
+      return fn(target, ...rest);
+    };
+  return {
+    ...real,
+    readdir: watched("readdir", real.readdir),
+    stat: watched("stat", real.stat),
+    lstat: watched("lstat", real.lstat),
+  };
+});
+
+const { browseStart, displayOf, isPrivacyProtected, listFolder, rememberPick, rememberedStart } =
+  await import("./folder-list");
 
 const settingsFile = path.join(userData, "settings.json");
 const DAY = 86_400_000;
@@ -61,6 +86,8 @@ function snapshot(root: string): Record<string, string> {
 }
 
 beforeEach(() => {
+  fsWatch.paths.length = 0;
+  fsWatch.fail.clear();
   fs.rmSync(settingsFile, { force: true });
   for (const name of fs.readdirSync(home)) {
     fs.rmSync(path.join(home, name), { recursive: true, force: true });
@@ -110,6 +137,23 @@ describe("listFolder", () => {
     expect(entries.plain.isRepo).toBe(false);
     // Only the folder's own .git: a repo further down doesn't make it one.
     expect(entries.nested.isRepo).toBe(false);
+  });
+
+  it("follows a .git link: to a folder or a file it is a repo, to nothing it is not", async () => {
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const realGit = mkdir("elsewhere", "git-dir");
+    touch(path.join(realGit, "index"), now - DAY);
+    touch(path.join(home, "elsewhere", "git-file"));
+    for (const name of ["to-folder", "to-file", "dangling"]) setTime(mkdir("code", name), now - 5 * DAY);
+    fs.symlinkSync(realGit, path.join(home, "code", "to-folder", ".git"));
+    fs.symlinkSync(path.join(home, "elsewhere", "git-file"), path.join(home, "code", "to-file", ".git"));
+    fs.symlinkSync(path.join(home, "nowhere"), path.join(home, "code", "dangling", ".git"));
+    for (const name of ["to-folder", "to-file", "dangling"]) setTime(path.join(home, "code", name), now - 5 * DAY);
+
+    const entries = await entriesOf("~/code");
+    expect(entries["to-folder"]).toMatchObject({ isRepo: true, changedAt: now - DAY });
+    expect(entries["to-file"]).toMatchObject({ isRepo: true, changedAt: now - 5 * DAY });
+    expect(entries.dangling.isRepo).toBe(false);
   });
 
   it("says a folder has folders inside, not counting hidden ones or node_modules", async () => {
@@ -178,6 +222,65 @@ describe("listFolder", () => {
     }
   );
 
+  it.skipIf(process.getuid?.() === 0)(
+    "gives a folder that can be read but not searched (0400) as unreadable, not as a short list",
+    async () => {
+      const readOnly = mkdir("code", "read-only");
+      mkdir("code", "read-only", "a");
+      mkdir("code", "read-only", "b");
+      fs.chmodSync(readOnly, 0o400);
+      try {
+        expect(await listFolder("~/code/read-only", home)).toEqual({
+          kind: "unreadable",
+          path: readOnly,
+          display: "~/code/read-only",
+          parent: path.join(home, "code"),
+        });
+      } finally {
+        fs.chmodSync(readOnly, 0o755);
+      }
+    }
+  );
+
+  it("skips a folder gone between reading the list and looking at it", async () => {
+    mkdir("code", "stays");
+    mkdir("code", "goes");
+    fsWatch.fail.set(`stat:${path.join(home, "code", "goes")}`, "ENOENT");
+    expect(Object.keys(await entriesOf("~/code"))).toEqual(["stays"]);
+  });
+
+  it("skips a link whose target alone is out of reach, and lists the rest", async () => {
+    mkdir("code", "stays");
+    fs.symlinkSync(mkdir("elsewhere"), path.join(home, "code", "fenced"));
+    fsWatch.fail.set(`stat:${path.join(home, "code", "fenced")}`, "EACCES");
+    expect(Object.keys(await entriesOf("~/code"))).toEqual(["stays"]);
+  });
+
+  it("gives a folder whose list fails to read (EIO) as unreadable, and one gone meanwhile as missing", async () => {
+    const broken = mkdir("code", "broken");
+    fsWatch.fail.set(`readdir:${broken}`, "EIO");
+    expect(await listFolder("~/code/broken", home)).toEqual({
+      kind: "unreadable",
+      path: broken,
+      display: "~/code/broken",
+      parent: path.join(home, "code"),
+    });
+    fsWatch.fail.set(`readdir:${broken}`, "ENOENT");
+    expect((await listFolder("~/code/broken", home)).kind).toBe("missing");
+  });
+
+  it("takes the path as given: a name ending in a space is not trimmed", async () => {
+    const spaced = mkdir("code", "draft ");
+    mkdir("code", "draft ", "src");
+    expect(await listFolder(spaced, home)).toMatchObject({ kind: "ok", path: spaced });
+    expect(await listFolder("~/code/draft ", home)).toMatchObject({
+      kind: "ok",
+      path: spaced,
+      display: "~/code/draft ",
+    });
+    expect((await listFolder("~/code/draft", home)).kind).toBe("missing");
+  });
+
   it("gives a path with no folder at it as missing", async () => {
     touch(path.join(home, "code", "notes.txt"));
     expect(await listFolder("~/code/nope", home)).toEqual({
@@ -211,6 +314,64 @@ describe("listFolder", () => {
     expect(displayOf("/Users/me/x", "/Users/me/")).toBe("~/x");
     // A home of "/" would make every path "~/…".
     expect(displayOf("/opt", "/")).toBe("/opt");
+  });
+
+  it("never looks inside a folder macOS asks permission for, only at the folder itself", async () => {
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const desktop = mkdir("Desktop");
+    touch(path.join(desktop, ".git", "index"), now - DAY);
+    mkdir("Desktop", "src");
+    setTime(desktop, now - 20 * DAY);
+    mkdir("Documents", "notes");
+    mkdir("Downloads");
+    const icloud = mkdir("Library", "Mobile Documents", "com~apple~CloudDocs");
+    mkdir("Library", "Caches", "app");
+    mkdir("code", "app", ".git");
+    const guarded = [
+      desktop,
+      path.join(home, "Documents"),
+      path.join(home, "Downloads"),
+      path.dirname(icloud),
+    ];
+    const lookedInside = () =>
+      fsWatch.paths.filter((p) => guarded.some((g) => p.startsWith(g + path.sep)));
+
+    const atHome = await entriesOf("~");
+    expect(Object.keys(atHome).sort()).toEqual(["Desktop", "Documents", "Downloads", "code"]);
+    expect(atHome.Desktop).toEqual({
+      name: "Desktop",
+      changedAt: now - 20 * DAY,
+      isRepo: false,
+      hasFolders: true,
+    });
+    expect(atHome.Downloads).toMatchObject({ isRepo: false, hasFolders: true });
+    expect(atHome.code).toMatchObject({ hasFolders: true });
+
+    const inLibrary = await entriesOf("~/Library");
+    expect(inLibrary["Mobile Documents"]).toMatchObject({ isRepo: false, hasFolders: true });
+    expect(inLibrary.Caches.hasFolders).toBe(true);
+    expect(lookedInside()).toEqual([]);
+
+    // Going into one reads it, as Finder would (and asks, as Finder would).
+    expect(Object.keys(await entriesOf("~/Desktop"))).toEqual(["src"]);
+    expect(lookedInside()).not.toEqual([]);
+  });
+
+  it("treats each volume under /Volumes as asking permission, and nothing below it", () => {
+    expect(isPrivacyProtected("/Volumes/Backup", home)).toBe(true);
+    expect(isPrivacyProtected("/Volumes", home)).toBe(false);
+    expect(isPrivacyProtected("/Volumes/Backup/photos", home)).toBe(false);
+    expect(isPrivacyProtected("/VolumesX/a", home)).toBe(false);
+    expect(isPrivacyProtected(path.join(home, "code", "Desktop"), home)).toBe(false);
+    expect(isPrivacyProtected(path.join(home, "Library"), home)).toBe(false);
+  });
+
+  it("hides Library in the home folder only, as Finder does", async () => {
+    mkdir("Library", "Caches");
+    mkdir("code", "Library");
+    mkdir("code", "Libraryish");
+    expect(Object.keys(await entriesOf("~"))).toEqual(["code"]);
+    expect(Object.keys(await entriesOf("~/code")).sort()).toEqual(["Library", "Libraryish"]);
   });
 
   it("has no parent at the disk's root", async () => {
@@ -313,7 +474,6 @@ describe("where the browser starts", () => {
 
   it("refuses an empty pick, saving nothing", () => {
     expect(() => rememberPick("", home)).toThrow(TypeError);
-    expect(() => rememberPick("   ", home)).toThrow(TypeError);
     expect(() => rememberPick(7 as never, home)).toThrow(TypeError);
     expect(fs.existsSync(settingsFile)).toBe(false);
   });
