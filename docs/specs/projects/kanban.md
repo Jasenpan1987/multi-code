@@ -41,7 +41,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1401: List a folder, and remember where the browser starts
 - **Type:** data
-- **Status:** ready
+- **Status:** in-progress (worktree ../multi-code-t1401)
 - **Story:** A1, A2, A3
 - **Description:** A new main-process module (e.g. `main/folder-list.ts`) and IPC for the
   New dialog's browser. `list-folder(path)` resolves `~`, and returns the folder's path,
@@ -71,7 +71,7 @@ filters the folder, a click or Enter on a project starts the session.
 
 ### T-1402: Filter, rank, grey prefix and typed paths (pure logic)
 - **Type:** feature
-- **Status:** ready
+- **Status:** in-progress (worktree ../multi-code-t1402)
 - **Story:** A4, A7
 - **Description:** Pure functions in the renderer (e.g. `renderer/components/folderFilter.ts`)
   with unit tests, no DOM. (1) Filter and rank a folder's entries for the typed text:
@@ -154,7 +154,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1405: Project groups and block moves (pure logic)
 - **Type:** data
-- **Status:** ready
+- **Status:** done (2026-12-02, merged into `projects`)
 - **Story:** B1, B3, B4, B6
 - **Description:** Pure functions in `shared/` (beside `shared/reorder.ts`) with unit
   tests. (1) `projectGroups(instances, fold, selectedId)`: from the contacts in stored
@@ -185,7 +185,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1406: Fold state, project moves, and where a new session goes
 - **Type:** data
-- **Status:** backlog
+- **Status:** in-progress (worktree ../multi-code-t1406)
 - **Story:** B1, B3, B4
 - **Description:** Main process. Keep the fold state in `settings.json` across restarts:
   folded projects (by `cwd`), projects whose stopped sessions are shown, and whether Stopped
@@ -308,3 +308,6 @@ a `+` per project, and the keys working across projects.
 ## Changelog
 
 - 2026-12-02: Generated from PRD v1.0.
+- 2026-12-02: T-1401, T-1402, T-1405 started in parallel (supervisor mode).
+- 2026-12-02: T-1405 done (58 tests; GPT review: no findings). Builder's folds win over the
+  selected session; jumps call `revealSession` (decisions file). T-1406 started.
