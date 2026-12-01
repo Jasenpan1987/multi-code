@@ -537,6 +537,181 @@ body,
   box-shadow: inset 0 -2px 0 0 #4a8ac4;
 }
 
+/* Projects (epic projects): sessions grouped under their folder. The look is the
+   approved mock's (.omt/probes/t3-ideas/group-by-project.html). Sidebar chrome, so
+   the same in every theme; the OpenCode skin re-tints it with the rest of the
+   sidebar (below, with the other OpenCode rules). */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 5px 8px;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(45, 90, 138, 0.1);
+  border-top: 1px solid rgba(45, 90, 138, 0.22);
+  border-bottom: 1px solid rgba(123, 156, 199, 0.25);
+}
+
+.group-head:hover {
+  background: rgba(45, 90, 138, 0.16);
+}
+
+.group-chevron {
+  width: 10px;
+  font-size: 9px;
+  color: #2d5a8a;
+  flex-shrink: 0;
+}
+
+.group-name {
+  font-size: 12px;
+  font-weight: bold;
+  color: #1f4470;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Folded: how many sessions it holds. */
+.group-count {
+  font-size: 10px;
+  color: #4a6a8f;
+  flex-shrink: 0;
+}
+
+/* Folded: a dot while one of its sessions works, then the unread total. */
+.group-badges {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.group-badges .unread-badge {
+  margin-left: 0;
+}
+
+.group-working {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2f7fd0;
+  animation: group-working-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes group-working-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* In "Stopped projects": nothing runs, so the name steps back. */
+.group-head.dead .group-name {
+  color: #5a6f88;
+  font-weight: normal;
+}
+
+/* Folded over the session shown: the selected row's left edge, drawn as a shadow so
+   nothing moves. The fold stays the builder's; this only says where the session is. */
+.group-head.has-selected,
+.section-label.has-selected {
+  box-shadow: inset 3px 0 0 #2d5a8a;
+}
+
+/* A project's rows: indented under the header and a bit shorter. */
+.group-body .contact-item {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 20px;
+}
+
+.group-body .contact-item.selected {
+  padding-left: 17px;
+}
+
+.group-body .avatar {
+  width: 30px;
+  height: 30px;
+}
+
+.group-body .avatar svg {
+  transform: scale(0.85);
+}
+
+/* "▸ N stopped" and "▾ hide stopped". */
+.group-more {
+  padding: 4px 12px 5px 26px;
+  font-size: 11px;
+  color: #4a6a8f;
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid rgba(123, 156, 199, 0.2);
+}
+
+.group-more:hover {
+  background: rgba(255, 255, 255, 0.35);
+  color: #2d5a8a;
+}
+
+/* "Stopped projects (N)", at the bottom; its unread total shows while it is shut. */
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 3px 8px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #3d5f86;
+  letter-spacing: 0.2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.section-label:hover {
+  color: #1f4470;
+}
+
+/* One line: with the unread badge and a scrollbar the name gives way, the count
+   doesn't. */
+.section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.section-count {
+  font-weight: normal;
+  flex-shrink: 0;
+}
+
+/* A one-session project's row: the session's name, the project's under it. */
+.row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-project {
+  font-size: 10px;
+  font-weight: normal;
+  color: #3d6a99;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A session under a header still named after the folder: its first message, or
+   "New session". */
+.row-default {
+  color: #555;
+  font-style: italic;
+}
+
 .contact-context {
   margin-left: auto;
   font-size: 10px;
@@ -2344,6 +2519,43 @@ button.secretary-bar-title:hover .secretary-bar-name {
 
 .app-container[data-backend="opencode"] .contact-item.selected {
   border-left-color: #1f7a3d;
+}
+
+.app-container[data-backend="opencode"] .group-head {
+  background: rgba(31, 122, 61, 0.1);
+  border-top-color: rgba(31, 122, 61, 0.22);
+  border-bottom-color: rgba(124, 196, 143, 0.3);
+}
+.app-container[data-backend="opencode"] .group-head:hover {
+  background: rgba(31, 122, 61, 0.16);
+}
+.app-container[data-backend="opencode"] .group-chevron {
+  color: #1f7a3d;
+}
+.app-container[data-backend="opencode"] .group-name {
+  color: #175c2e;
+}
+.app-container[data-backend="opencode"] .group-head.dead .group-name,
+.app-container[data-backend="opencode"] .group-count,
+.app-container[data-backend="opencode"] .group-more,
+.app-container[data-backend="opencode"] .row-project {
+  color: #3f7a50;
+}
+.app-container[data-backend="opencode"] .group-more {
+  border-bottom-color: rgba(124, 196, 143, 0.25);
+}
+.app-container[data-backend="opencode"] .group-more:hover {
+  color: #1f7a3d;
+}
+.app-container[data-backend="opencode"] .section-label {
+  color: #2f6b40;
+}
+.app-container[data-backend="opencode"] .section-label:hover {
+  color: #175c2e;
+}
+.app-container[data-backend="opencode"] .group-head.has-selected,
+.app-container[data-backend="opencode"] .section-label.has-selected {
+  box-shadow: inset 3px 0 0 #1f7a3d;
 }
 
 .app-container[data-backend="opencode"] .start-btn {
