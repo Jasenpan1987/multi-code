@@ -12,6 +12,7 @@ import {
   newContactIndex,
   projectGroups,
   projectName,
+  revealSession,
   type FoldState,
   type GroupInput,
   type ProjectGroup,
@@ -417,12 +418,18 @@ describe("projectGroups — folding", () => {
   });
 });
 
-describe("projectGroups — the selected session is never hidden", () => {
+// The builder's folds win over the selected session (supervisor review, 2026-12-02): a
+// click on the header that holds it must fold, not look broken. The result says what
+// holds it instead, and revealSession opens it for a jump.
+describe("projectGroups — the selected session under a fold", () => {
+  const holders = (list: ReturnType<typeof group>) =>
+    [...list.running, ...list.stopped].filter((g) => g.holdsSelected).map((g) => g.name);
+
   it("shows a selected stopped session under its project's running ones, the rest still folded", () => {
     const list = group(STORED, EMPTY_FOLD, "s3");
     const shop = project(list.running, "shop");
     expect(ids(shop.shown)).toEqual(["s0", "s1", "s3"]);
-    expect(shop).toMatchObject({ hiddenStopped: 1, stoppedOpen: false });
+    expect(shop).toMatchObject({ hiddenStopped: 1, stoppedOpen: false, holdsSelected: false });
     expect(list.visibleRows.slice(0, 4)).toEqual(["s0", "s1", "s3", "s8"]);
   });
 
@@ -432,50 +439,140 @@ describe("projectGroups — the selected session is never hidden", () => {
     expect(g.hiddenStopped).toBe(0);
   });
 
-  it("opens the folded project it is in, in the result only", () => {
-    const f = fold({ folded: ["/x/code/admin-portal"] });
-    const admin = project(group(STORED, f, "s4").running, "admin-portal");
-    expect(admin.folded).toBe(false);
-    expect(ids(admin.shown)).toEqual(["s4", "s5"]);
-    expect(f.folded).toEqual(["/x/code/admin-portal"]);
+  it("keeps a folded project folded with the selected session inside, and says it holds it", () => {
+    const list = group(STORED, fold({ folded: ["/x/code/admin-portal"] }), "s4");
+    const admin = project(list.running, "admin-portal");
+    expect(admin).toMatchObject({ folded: true, shown: [], holdsSelected: true });
+    expect(list.visibleRows).not.toContain("s4");
+    expect(holders(list)).toEqual(["admin-portal"]);
   });
 
-  it("opens both the fold and the stopped rows' fold for a stopped session in a folded project", () => {
-    const f = fold({ folded: ["/x/code/admin-portal"] });
-    const admin = project(group(STORED, f, "s6").running, "admin-portal");
-    expect(admin.folded).toBe(false);
-    expect(ids(admin.shown)).toEqual(["s4", "s5", "s6"]);
-    expect(admin.hiddenStopped).toBe(1);
+  it("keeps it folded for a selected stopped session too, with no '▸ N stopped'", () => {
+    const list = group(STORED, fold({ folded: ["/x/code/admin-portal"] }), "s6");
+    expect(project(list.running, "admin-portal")).toMatchObject({
+      folded: true,
+      shown: [],
+      hiddenStopped: 0,
+      holdsSelected: true,
+    });
   });
 
-  it("opens Stopped projects for a session in it, in the result only", () => {
+  it("keeps Stopped projects closed with the selected session in it, and says so", () => {
     const list = group(STORED, EMPTY_FOLD, "s14");
-    expect(list.stoppedProjectsOpen).toBe(true);
-    expect(ids(project(list.stopped, "auth-service").shown)).toEqual(["s14", "s15"]);
-    expect(list.visibleRows).toContain("s14");
-    expect(list.visibleRows).toContain("s34");
+    expect(list).toMatchObject({ stoppedProjectsOpen: false, stoppedHoldsSelected: true });
+    expect(project(list.stopped, "auth-service")).toMatchObject({
+      folded: false,
+      shown: [],
+      holdsSelected: true,
+    });
+    expect(list.visibleRows).not.toContain("s14");
+  });
+
+  it("marks the folded project, not the label, once Stopped projects is open", () => {
+    const list = group(
+      STORED,
+      fold({ stoppedProjectsOpen: true, folded: ["/x/code/auth-service"] }),
+      "s15"
+    );
+    expect(list.stoppedHoldsSelected).toBe(false);
+    expect(holders(list)).toEqual(["auth-service"]);
+  });
+
+  it("reports nothing while the selected session is drawn", () => {
+    for (const [f, id] of [
+      [EMPTY_FOLD, "s0"],
+      [EMPTY_FOLD, "s25"],
+      [fold({ stoppedShown: ["/x/code/shop"] }), "s2"],
+      [fold({ stoppedProjectsOpen: true }), "s14"],
+      [fold({ folded: ["/x/code/shop"] }), "s4"],
+    ] as const) {
+      const list = group(STORED, f, id);
+      expect(list.visibleRows).toContain(id);
+      expect(holders(list)).toEqual([]);
+      expect(list.stoppedHoldsSelected).toBe(false);
+    }
+  });
+
+  it("reports nothing for an unknown or no selection", () => {
+    const f = fold({ folded: ["/x/code/shop"] });
+    for (const id of ["gone", null]) {
+      const list = group(STORED, f, id);
+      expect(list.visibleRows).toEqual(group(STORED, f, null).visibleRows);
+      expect(holders(list)).toEqual([]);
+      expect(list.stoppedHoldsSelected).toBe(false);
+    }
+  });
+});
+
+describe("revealSession", () => {
+  it("unfolds the session's project, and only that", () => {
+    const f = fold({
+      folded: ["/x/code/shop", "/x/code/admin-portal"],
+      stoppedShown: ["/x/code/billing-api"],
+    });
+    const next = revealSession(f, STORED, "s4");
+    expect(next).toEqual({
+      folded: ["/x/code/shop"],
+      stoppedShown: ["/x/code/billing-api"],
+      stoppedProjectsOpen: false,
+    });
+    expect(f.folded).toEqual(["/x/code/shop", "/x/code/admin-portal"]);
+    expect(group(STORED, next, "s4").visibleRows).toContain("s4");
+  });
+
+  it("opens Stopped projects for a session in a project with nothing running", () => {
+    const next = revealSession(EMPTY_FOLD, STORED, "s14");
+    expect(next).toEqual(fold({ stoppedProjectsOpen: true }));
+    expect(next.folded).toBe(EMPTY_FOLD.folded);
     expect(EMPTY_FOLD.stoppedProjectsOpen).toBe(false);
   });
 
-  it("opens both Stopped projects and the folded project inside it", () => {
-    const list = group(STORED, fold({ folded: ["/x/code/auth-service"] }), "s15");
-    expect(list.stoppedProjectsOpen).toBe(true);
-    expect(project(list.stopped, "auth-service")).toMatchObject({ folded: false });
-    expect(list.visibleRows).toContain("s15");
+  it("opens both for a folded project in the closed Stopped projects", () => {
+    const next = revealSession(fold({ folded: ["/x/code/auth-service"] }), STORED, "s15");
+    expect(next).toEqual(fold({ stoppedProjectsOpen: true }));
   });
 
-  it("folds back as it was once another session is selected", () => {
+  it("opens the folded project a new session lands in", () => {
     const f = fold({ folded: ["/x/code/admin-portal"] });
-    expect(group(STORED, f, "s4").visibleRows).toContain("s4");
-    expect(group(STORED, f, "s0").visibleRows).not.toContain("s4");
-    expect(group(STORED, EMPTY_FOLD, "s14").stoppedProjectsOpen).toBe(true);
-    expect(group(STORED, EMPTY_FOLD, "s0").stoppedProjectsOpen).toBe(false);
+    const at = newContactIndex(
+      STORED.map((r) => r.id),
+      (id) => STORED.find((r) => r.id === id)?.cwd,
+      "/x/code/admin-portal"
+    );
+    const items = [...STORED];
+    items.splice(at, 0, { id: "n1", cwd: "/x/code/admin-portal", status: "running" });
+    const next = revealSession(f, items, "n1");
+    expect(next.folded).toEqual([]);
+    expect(group(items, next, "n1").visibleRows).toContain("n1");
   });
 
-  it("forces nothing for an unknown or no selection", () => {
+  // Identity, as moveInOrder: the caller skips saving when nothing opened.
+  it("returns the same fold state when nothing hides the session", () => {
+    const f = fold({ folded: ["/x/code/shop", "/x/code/onboarding"] });
+    // Drawn as it is.
+    expect(revealSession(f, STORED, "s8")).toBe(f);
+    // Behind "▸ N stopped", which projectGroups draws for the selected one.
+    expect(revealSession(EMPTY_FOLD, STORED, "s3")).toBe(EMPTY_FOLD);
+    // A fold on a one-session project hides nothing.
+    expect(revealSession(f, STORED, "s25")).toBe(f);
+    // Stopped projects already open.
+    const open = fold({ stoppedProjectsOpen: true });
+    expect(revealSession(open, STORED, "s14")).toBe(open);
+  });
+
+  it("returns the same fold state for an unknown session", () => {
     const f = fold({ folded: ["/x/code/shop"] });
-    expect(group(STORED, f, "gone").visibleRows).toEqual(group(STORED, f, null).visibleRows);
-    expect(group(STORED, f, "gone").stoppedProjectsOpen).toBe(false);
+    expect(revealSession(f, STORED, "gone")).toBe(f);
+  });
+
+  it("brings every session into sight with everything folded", () => {
+    const everything = fold({ folded: RAW.map(([folder]) => `/x/code/${folder}`) });
+    for (const r of STORED) {
+      const list = group(STORED, revealSession(everything, STORED, r.id), r.id);
+      expect(list.visibleRows).toContain(r.id);
+      expect([...list.running, ...list.stopped].some((g) => g.holdsSelected)).toBe(false);
+      expect(list.stoppedHoldsSelected).toBe(false);
+    }
   });
 });
 

@@ -14,9 +14,15 @@
 //   projectGroups(items, unread, fold, selectedId): GroupedList
 //     `items` in stored order. Two sections: projects with a running session, then
 //     "Stopped projects", each in stored order. Inside a project, running sessions
-//     first, then stopped, each in stored order. `shown`, `visibleRows` and the
-//     effective fold flags apply the folding rules and the one exception to them:
-//     the selected session is never hidden.
+//     first, then stopped, each in stored order. `shown` and `visibleRows` apply the
+//     builder's folds as they are; a fold that hides the selected session is reported
+//     (`holdsSelected`, `stoppedHoldsSelected`), not opened. The one exception: the
+//     selected stopped session of a running project is drawn under its running rows.
+//
+//   revealSession(fold, items, id): FoldState
+//     The fold state with whatever hides `id` opened, for a session selected by a jump
+//     (unread or notes keys, the notes bar, Go to it, a new session in a folded
+//     project). Same object back when nothing hides it, so a caller can skip saving.
 //
 //   moveProjectInOrder(ids, cwdOf, dragCwd, targetCwd, placeBefore): string[]
 //     The stored order with all of dragCwd's contacts moved, as one block in their own
@@ -68,9 +74,13 @@ export interface ProjectGroup<T extends GroupInput> {
   stoppedOpen: boolean;
   /** False for a one-session project: its row stands alone, with no header. */
   hasHeader: boolean;
-  /** The header is drawn folded. Always false without a header, and false while the
-   *  selected session is inside, whatever the fold state says. */
+  /** The header is drawn folded: the builder's fold, also with the selected session
+   *  inside. Always false without a header. */
   folded: boolean;
+  /** The selected session is one of `sessions` but not drawn: a folded header marks it.
+   *  Also true inside a closed "Stopped projects", whose label marks it instead
+   *  (`stoppedHoldsSelected`). */
+  holdsSelected: boolean;
   /** Unread alerts over all its sessions, for the folded header. */
   unread: number;
   /** One of its running sessions is working, for the folded header's dot. */
@@ -82,9 +92,10 @@ export interface GroupedList<T extends GroupInput> {
   running: ProjectGroup<T>[];
   /** Projects with none, in stored order: the "Stopped projects" section. */
   stopped: ProjectGroup<T>[];
-  /** The section is drawn open: the fold state's flag, or forced while the selected
-   *  session is in it. */
+  /** The section is drawn open: the fold state's flag as it is. */
   stoppedProjectsOpen: boolean;
+  /** The section is closed and the selected session is in it: its label marks it. */
+  stoppedHoldsSelected: boolean;
   /** The session rows drawn, top to bottom: what Cmd+1…9 count. */
   visibleRows: string[];
   /** Every session in list order, as drawn with everything unfolded: what
@@ -104,12 +115,13 @@ export function projectName(cwd: string): string {
  * project whose last session stops drops to "Stopped projects" and comes back to the
  * same place when one starts again.
  *
- * The selected session is never hidden. When a fold would hide it, the result opens it
- * (its project's header, the "Stopped projects" section) without touching `fold`: that
- * is the builder's, and comes back as it was once another session is selected. Stopped
- * rows are the exception to opening: the selected stopped row is shown among the running
- * ones and the rest stay behind "▸ N stopped", as in the mock, so that line still folds
- * and unfolds while one of them is selected.
+ * The builder's folds win, also over the selected session: a click on the header or the
+ * "Stopped projects" label that holds it folds it as it would any other, and the result
+ * says what holds it so the UI can mark that header or label. Opening what hides a
+ * session is revealSession's, called where a session gets selected without a click on
+ * its row. One exception, as in the mock: a running project's selected stopped session
+ * is drawn under the running rows and the rest stay behind "▸ N stopped", N not counting
+ * it, so that line folds and unfolds as usual and needs no reveal.
  *
  * An alert never unfolds anything: unread counts only feed the totals.
  */
@@ -130,9 +142,7 @@ export function projectGroups<T extends GroupInput>(
   const isRunning = (s: T) => s.status === "running";
   const selected = items.find((s) => s.id === selectedId);
   const selectedProject = selected ? byCwd.get(selected.cwd) : undefined;
-  const stoppedProjectsOpen =
-    fold.stoppedProjectsOpen ||
-    (selectedProject !== undefined && !selectedProject.some(isRunning));
+  const stoppedProjectsOpen = fold.stoppedProjectsOpen;
 
   const folded = new Set(fold.folded);
   const stoppedShown = new Set(fold.stoppedShown);
@@ -145,7 +155,7 @@ export function projectGroups<T extends GroupInput>(
     const sessions = [...live, ...dead];
     const inRunning = live.length > 0;
     const hasHeader = sessions.length > 1;
-    const isFolded = hasHeader && folded.has(cwd) && list !== selectedProject;
+    const isFolded = hasHeader && folded.has(cwd);
 
     let shown: T[] = sessions;
     let hiddenStopped = 0;
@@ -174,6 +184,7 @@ export function projectGroups<T extends GroupInput>(
       stoppedOpen,
       hasHeader,
       folded: isFolded,
+      holdsSelected: list === selectedProject && !shown.some((s) => s.id === selectedId),
       unread: list.reduce((n, s) => n + (unread.get(s.id) ?? 0), 0),
       working: live.some((s) => s.working === true),
     });
@@ -184,8 +195,43 @@ export function projectGroups<T extends GroupInput>(
     running,
     stopped,
     stoppedProjectsOpen,
+    stoppedHoldsSelected:
+      !stoppedProjectsOpen &&
+      selectedProject !== undefined &&
+      !selectedProject.some(isRunning),
     visibleRows: all.flatMap((g) => g.shown.map((s) => s.id)),
     listOrder: all.flatMap((g) => g.sessions.map((s) => s.id)),
+  };
+}
+
+/**
+ * The fold state with whatever hides session `id` opened: its project's header, and
+ * "Stopped projects" when its project has nothing running. For a session selected by a
+ * jump rather than a click on its row; the caller saves the result, so the session
+ * stays in sight after it is left, as if the builder had opened the folds themselves.
+ *
+ * A stopped row behind "▸ N stopped" needs nothing: projectGroups draws the selected
+ * one. A fold on a one-session project hides nothing, so it stays.
+ *
+ * Returns `fold` itself when nothing hides the session, or it isn't in `items`, so a
+ * caller can compare by identity and skip saving.
+ */
+export function revealSession(
+  fold: FoldState,
+  items: readonly GroupInput[],
+  id: string
+): FoldState {
+  const session = items.find((s) => s.id === id);
+  if (!session) return fold;
+  const project = items.filter((s) => s.cwd === session.cwd);
+  const unfold = project.length > 1 && fold.folded.includes(session.cwd);
+  const openSection =
+    !fold.stoppedProjectsOpen && !project.some((s) => s.status === "running");
+  if (!unfold && !openSection) return fold;
+  return {
+    ...fold,
+    folded: unfold ? fold.folded.filter((cwd) => cwd !== session.cwd) : fold.folded,
+    stoppedProjectsOpen: fold.stoppedProjectsOpen || openSection,
   };
 }
 
