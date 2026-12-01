@@ -90,7 +90,32 @@ export function saveSettings(settings: Settings) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2));
+  // Through a file beside it and a rename, as contacts.json is (store.ts), so a
+  // write cut short (a full disk, a kill) leaves the old settings whole: a torn
+  // settings.json loads as all defaults, the phone link and every drop folder with
+  // them. The sidebar's folds write it on every click, so this is no rare write.
+  // Named by process, so two apps on one userData (see CLAUDE.md, Data Storage)
+  // never rename each other's half-written file into place; within a process saves
+  // don't overlap, being synchronous.
+  const tmp = `${SETTINGS_PATH}.${process.pid}.tmp`;
+  // The new file takes the old one's mode, as writing over it in place did: a
+  // builder who made it owner-only keeps it so.
+  const mode = fs.statSync(SETTINGS_PATH, { throwIfNoEntry: false })?.mode ?? 0o644;
+  try {
+    // A leftover from a crash would keep its own mode through the write.
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), { mode: mode & 0o777 });
+    fs.renameSync(tmp, SETTINGS_PATH);
+  } catch (err) {
+    // What didn't go in leaves nothing behind. The caller hears why the save
+    // failed, not why the tidying did.
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // Nothing more to do: the disk refuses writes by now.
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------

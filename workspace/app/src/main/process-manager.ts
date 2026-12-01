@@ -778,21 +778,25 @@ export class ProcessManager {
   }
 
   // The Map's insertion order is what listInstances and persist both walk, so a new
-  // order means rebuilding it, then saving and telling the phone once.
+  // order means rebuilding it. Saved before it replaces the one in memory: when
+  // contacts.json refuses the write, the list stays as stored, the error goes back to
+  // the caller, and the same drop can be tried again. Otherwise the next save of
+  // anything else would write an order the builder was told nothing about.
   private applyOrder(next: string[]): InstanceInfo[] {
     const rebuilt = new Map<string, ManagedInstance>();
     for (const id of next) {
       const instance = this.instances.get(id);
       if (instance) rebuilt.set(id, instance);
     }
+    this.persist(rebuilt);
     this.instances = rebuilt;
-    this.persist();
     remoteServer.broadcastInstances();
     return this.listInstances();
   }
 
-  private persist() {
-    const contacts: SavedContact[] = Array.from(this.instances.values()).map(
+  // Saves `instances`, the list in memory unless a caller saves a new one first.
+  private persist(instances: Map<string, ManagedInstance> = this.instances) {
+    const contacts: SavedContact[] = Array.from(instances.values()).map(
       (i) => ({
         id: i.id,
         cwd: i.cwd,

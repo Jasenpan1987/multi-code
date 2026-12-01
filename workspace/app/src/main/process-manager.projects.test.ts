@@ -19,7 +19,9 @@ const state: {
   broadcasts: number;
   // Sessions with a conversation in them, by backend.
   conversations: Set<string>;
-} = { saved: [], saves: 0, broadcasts: 0, conversations: new Set() };
+  // contacts.json refuses the write (a full disk).
+  failSave: boolean;
+} = { saved: [], saves: 0, broadcasts: 0, conversations: new Set(), failSave: false };
 
 vi.mock("node-pty", () => ({
   spawn: () => ({
@@ -52,6 +54,7 @@ vi.mock("./shell-manager", () => ({ shellManager: { kill: () => {} } }));
 vi.mock("./store", () => ({
   loadContacts: () => state.saved.map((c) => ({ ...c })),
   saveContacts: (contacts: SavedContact[]) => {
+    if (state.failSave) throw new Error("ENOSPC: no space left on device");
     state.saves++;
     state.saved = contacts.map((c) => ({ ...c }));
   },
@@ -123,6 +126,7 @@ beforeEach(() => {
   state.saves = 0;
   state.broadcasts = 0;
   state.conversations = new Set();
+  state.failSave = false;
 });
 
 afterAll(() => {
@@ -177,6 +181,39 @@ describe("moveProject", () => {
     expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
     expect(state.saves).toBe(0);
     expect(state.broadcasts).toBe(0);
+  });
+});
+
+describe("a move contacts.json refuses", () => {
+  it("leaves the old order, and the same drop goes through once the disk recovers", () => {
+    const pm = loaded();
+    state.failSave = true;
+    expect(() => pm.moveProject(API, SHOP, true)).toThrow("ENOSPC");
+    expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
+    expect(savedIds()).toEqual(SAVED.map((c) => c.id));
+    expect(state.broadcasts).toBe(0);
+
+    state.failSave = false;
+    const after = pm.moveProject(API, SHOP, true);
+    expect(after.map((i) => i.id)).toEqual(["a1", "a2", "s1", "s2", "d1"]);
+    expect(savedIds()).toEqual(["a1", "a2", "s1", "s2", "d1"]);
+    expect(state.saves).toBe(1);
+    expect(state.broadcasts).toBe(1);
+  });
+
+  it("is the same for one contact's drag", () => {
+    const pm = loaded();
+    state.failSave = true;
+    expect(() => pm.moveInstance("d1", "s1", true)).toThrow("ENOSPC");
+    expect(listed(pm)).toEqual(SAVED.map((c) => c.id));
+    expect(state.broadcasts).toBe(0);
+
+    state.failSave = false;
+    pm.moveInstance("d1", "s1", true);
+    expect(savedIds()).toEqual(["d1", "s1", "a1", "s2", "a2"]);
+    expect(listed(pm)).toEqual(savedIds());
+    expect(state.saves).toBe(1);
+    expect(state.broadcasts).toBe(1);
   });
 });
 

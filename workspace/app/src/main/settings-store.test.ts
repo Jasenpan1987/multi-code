@@ -2,9 +2,10 @@
 // and the speech key lives only in its own 0600 file. Whatever the renderer gets
 // back (settings-get and every secretary:* reply) must not contain the key.
 // Each project's default drop folder rides in the same file.
-// So does the sidebar's fold state (epic projects).
+// So does the sidebar's fold state (epic projects), which writes the file on every
+// click, so the file is written through a temp file and a rename.
 
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -253,6 +254,81 @@ describe("sidebar folds", () => {
       expect(() => setSidebarFold(bad)).toThrow(TypeError);
     }
     expect(loadSidebarFold()).toEqual(FOLD);
+  });
+});
+
+describe("saveSettings", () => {
+  const leftovers = () => fs.readdirSync(userData).filter((f) => f.endsWith(".tmp"));
+  const onDisk = () => JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("writes what loadSettings reads back, and leaves no temporary file", () => {
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    setSidebarFold({ folded: ["/Users/me/code/shop"], stoppedShown: [], stoppedProjectsOpen: true });
+    expect(loadSettings()).toMatchObject({ theme: "dark", sidebarFold: { stoppedProjectsOpen: true } });
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("keeps the old file whole when the write fails partway", () => {
+    saveSettings({ ...loadSettings(), theme: "sepia", remoteEnabled: true });
+    setDropFolder("/Users/me/code/shop", "/Users/me/code/shop/inbox");
+    const before = onDisk();
+    const real = fs.writeFileSync;
+    vi.spyOn(fs, "writeFileSync").mockImplementation((file, data, ...rest) => {
+      // Half the bytes land, then the disk is full.
+      real(file, String(data).slice(0, 10), ...(rest as []));
+      throw new Error("ENOSPC: no space left on device");
+    });
+
+    expect(() =>
+      setSidebarFold({ folded: ["/Users/me/code/shop"], stoppedShown: [], stoppedProjectsOpen: false })
+    ).toThrow("ENOSPC");
+    vi.restoreAllMocks();
+    expect(onDisk()).toEqual(before);
+    expect(loadSettings()).toMatchObject({ theme: "sepia", remoteEnabled: true });
+    expect(loadSidebarFold()).toEqual(EMPTY_FOLD);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("keeps the old file whole when the rename fails, leaving nothing behind", () => {
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    const before = onDisk();
+    vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("EACCES");
+    });
+
+    expect(() => saveSettings({ ...loadSettings(), theme: "sepia" })).toThrow("EACCES");
+    vi.restoreAllMocks();
+    expect(onDisk()).toEqual(before);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("reports the save's own error when the tidying fails too", () => {
+    saveSettings(loadSettings());
+    vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("EACCES: rename");
+    });
+    const realRm = fs.rmSync;
+    let rmCalls = 0;
+    vi.spyOn(fs, "rmSync").mockImplementation((...args) => {
+      // The first call clears a leftover before the write; the second tidies up.
+      if (++rmCalls > 1) throw new Error("EROFS: rm");
+      realRm(...(args as Parameters<typeof fs.rmSync>));
+    });
+
+    expect(() => saveSettings({ ...loadSettings(), theme: "dark" })).toThrow("EACCES: rename");
+    vi.restoreAllMocks();
+    for (const f of leftovers()) fs.rmSync(path.join(userData, f));
+  });
+
+  it("keeps an owner-only file owner-only", () => {
+    saveSettings(loadSettings());
+    fs.chmodSync(settingsFile, 0o600);
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    expect(modeOf(settingsFile)).toBe("600");
   });
 });
 
