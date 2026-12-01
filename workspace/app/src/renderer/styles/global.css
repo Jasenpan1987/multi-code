@@ -2072,6 +2072,344 @@ button.secretary-bar-title:hover .secretary-bar-name {
   margin-bottom: 10px;
 }
 
+/* The New dialog's folder browser (epic projects, FolderBrowser.tsx), as in the
+   approved mock (.omt/probes/t3-ideas/project-search.html). Like every dialog it keeps
+   the dialogs' own palette in all three themes. Hung from the top, so the dialog
+   doesn't jump as a message under the list comes and goes. */
+.dialog-overlay.new-instance-overlay {
+  align-items: flex-start;
+  padding-top: 40px;
+}
+
+.new-instance-dialog {
+  width: 640px;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+}
+
+.fx-input-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.fx-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px 6px 26px;
+  font-size: 13px;
+  font-family: Menlo, Monaco, monospace;
+  color: #1a1a1a;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='6' cy='6' r='4.2' fill='none' stroke='%237b9cc7' stroke-width='1.6'/%3E%3Cpath d='M9.2 9.2 12.5 12.5' stroke='%237b9cc7' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    8px center no-repeat;
+  border: 1px solid #7b9cc7;
+  border-radius: 4px;
+}
+
+.fx-input:focus {
+  outline: none;
+  border-color: #4a8ac4;
+  box-shadow: 0 0 0 2px rgba(74, 138, 196, 0.25);
+}
+
+.fx-input::placeholder {
+  font-family: Tahoma, sans-serif;
+}
+
+.fx-input:disabled {
+  background-color: #eef0f4;
+  color: #777;
+}
+
+.fx-input-row .browse-btn {
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.fx {
+  display: flex;
+  flex-direction: column;
+  height: 360px;
+  border: 1px solid #aabbd4;
+  border-radius: 4px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.fx-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border-bottom: 1px solid #e1e8f2;
+  background: #f8fafd;
+  font-family: Menlo, Monaco, monospace;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.fx-crumb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fx-crumb {
+  color: #2d5a8a;
+  cursor: pointer;
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+
+.fx-crumb:hover {
+  background: #e3edfa;
+}
+
+.fx-crumb.last {
+  color: #1a1a1a;
+  font-weight: bold;
+}
+
+.fx-sep {
+  color: #9aa6b6;
+}
+
+.fx-up {
+  margin-left: auto;
+  padding-left: 8px;
+  font-family: Tahoma, sans-serif;
+  font-size: 10.5px;
+  color: #6a7f99;
+}
+
+.fx-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.fx-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 3px 10px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #6a7f99;
+  background: #f3f6fb;
+  border-bottom: 1px solid #e1e8f2;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.fx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 6px 5px 10px;
+  border-bottom: 1px solid #f0f3f8;
+  cursor: pointer;
+  /* Brought into sight below the sticky heading, not under it. */
+  scroll-margin-top: 20px;
+}
+
+.fx-item.active {
+  background: #dbe8f7;
+  box-shadow: inset 3px 0 0 #2d5a8a;
+}
+
+.fx-item.self {
+  background: #f7fafe;
+  scroll-margin-top: 0;
+}
+
+.fx-item.self.active {
+  background: #dbe8f7;
+}
+
+.fx-name {
+  flex: 1;
+  min-width: 0;
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+  color: #1a1a1a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fx-item.self .fx-name {
+  font-family: Tahoma, sans-serif;
+  color: #2d5a8a;
+}
+
+.fx-name .pre {
+  color: #9aa6b6;
+}
+
+.fx-name mark {
+  background: #ffe27a;
+  color: #000;
+  border-radius: 2px;
+  padding: 0 1px;
+  font-weight: bold;
+}
+
+.fx-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fx-age {
+  min-width: 30px;
+  font-size: 10.5px;
+  color: #8a94a3;
+  text-align: right;
+}
+
+.fx-badge {
+  font-size: 10px;
+  color: #2d5a8a;
+  background: #e3edfa;
+  border: 1px solid #b8cde8;
+  border-radius: 8px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.fx-badge.run {
+  color: #1f7a3d;
+  background: #e4f6e8;
+  border-color: #a9dcb5;
+}
+
+/* A project row's Start (Story A5): on the highlighted row and under the pointer. */
+.fx-start {
+  visibility: hidden;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: bold;
+  font-family: inherit;
+  color: #fff;
+  background: linear-gradient(180deg, #6ba3d6 0%, #4a8ac4 100%);
+  border: 1px solid #3d7ab3;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.fx-item.active .fx-start,
+.fx-item:hover .fx-start {
+  visibility: visible;
+}
+
+/* "A … session is already running here" under its row (Story A6). */
+.fx-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 7px;
+  background: #fff8e1;
+  border-bottom: 1px solid #f0e0a8;
+  font-size: 11px;
+  color: #5a4300;
+}
+
+.fx-ask .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.mini-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  color: #2d5a8a;
+  background: linear-gradient(180deg, #fff 0%, #e3edf9 100%);
+  border: 1px solid #7b9cc7;
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mini-btn.primary {
+  color: #fff;
+  font-weight: bold;
+  background: linear-gradient(180deg, #6ba3d6 0%, #4a8ac4 100%);
+  border-color: #3d7ab3;
+}
+
+.fx-in {
+  width: 24px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: #4a6a8f;
+  font-size: 15px;
+  line-height: 18px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.fx-in:hover {
+  border-color: #b8cde8;
+  background: #eef3fa;
+  color: #2d5a8a;
+}
+
+.fx-in.none {
+  visibility: hidden;
+}
+
+.fx-empty {
+  padding: 22px 12px;
+  color: #889;
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* Only a slow read says so: a usual one is in before this would show. */
+.fx-loading {
+  animation: fx-loading-in 0s 0.3s both;
+}
+
+@keyframes fx-loading-in {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
+.new-instance-dialog .dialog-actions {
+  align-items: center;
+}
+
+.dialog-keys {
+  margin-right: auto;
+  font-size: 10.5px;
+  color: #778;
+}
+
+.dialog-keys kbd {
+  font-family: inherit;
+  font-size: 10px;
+  border: 1px solid #9fb6d9;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  padding: 0 3px;
+  background: #fff;
+  color: #2d5a8a;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

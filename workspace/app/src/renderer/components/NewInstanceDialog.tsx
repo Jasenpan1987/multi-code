@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   OPENCODE_UPGRADE_COMMAND,
   type BackendAvailability,
   type BackendName,
   type CloneProgress,
   type CloneResult,
+  type Instance,
   type TypedFolder,
 } from "../../shared/types";
 import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
+import { backendLabel } from "./duplicateOptions";
+import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
+import { contactsByFolder, pickAction, runningAt } from "./folderBrowsing";
 
 const LAST_BACKEND_KEY = "multicode.lastBackend";
 const LAST_MODE_KEY = "multicode.lastNewMode";
 
-// Open folder: a folder that exists (made, if need be, with the picker's New Folder).
-// Clone from Git: a repo cloned into a folder the builder picks. Epic new-project.
+// Open folder: a folder that exists, found in the folder browser (epic projects) or
+// made, if need be, with the picker's New Folder. Clone from Git: a repo cloned into
+// a folder the builder picks. Epic new-project.
 type Mode = "open" | "clone";
 
 function readLastBackend(): BackendName {
@@ -25,27 +30,64 @@ function readLastMode(): Mode {
   return window.localStorage.getItem(LAST_MODE_KEY) === "clone" ? "clone" : "open";
 }
 
+// Saves where the next New opens. A failure is only logged: it never holds up a start.
+function rememberPick(folder: string) {
+  window.electronAPI.rememberPick(folder).catch((err: unknown) => {
+    console.warn(`[new-instance] could not remember the pick: ${String(err)}`);
+  });
+}
+
+// Whether `path` is a folder, without changing it. checkFolder trims, so a folder
+// whose name ends in a space is looked up by listing it, which takes a path as given.
+async function exactFolder(path: string): Promise<{ path: string; exists: boolean }> {
+  if (path === path.trim()) {
+    const folder = await window.electronAPI.checkFolder(path);
+    return { path: folder.path, exists: folder.kind === "directory" };
+  }
+  const listing = await window.electronAPI.listFolder(path);
+  return { path: listing.path, exists: listing.kind !== "missing" };
+}
+
 // Same words as main's NOT_A_FOLDER, for the folder it resolved.
 const notAFolder = (path: string) =>
   `This folder does not exist: ${path}. To make a new one, use Browse, then New Folder.`;
 
 interface NewInstanceDialogProps {
   open: boolean;
+  // The contacts, for the browser's "● running" and "N in Multi-Code" tags.
+  instances: Instance[];
   onClose: () => void;
   onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void;
+  // Go to it: show this contact's session (the dialog has closed).
+  onGoTo: (id: string) => void;
 }
 
 export function NewInstanceDialog({
   open,
+  instances,
   onClose,
   onSubmit,
+  onGoTo,
 }: NewInstanceDialogProps) {
   const [mode, setMode] = useState<Mode>("open");
-  const [path, setPath] = useState("");
+  const browser = useFolderBrowser(open, mode === "open");
   const [alias, setAlias] = useState("");
   const [backend, setBackend] = useState<BackendName>("claude");
   const [error, setError] = useState("");
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
+  // Open folder's "already running here" question (Story A6), and the folder the
+  // builder chose Start another for.
+  const [question, setQuestion] = useState<{
+    path: string;
+    backend: BackendName;
+    contact: Instance;
+  } | null>(null);
+  const [anotherFor, setAnotherFor] = useState<string | null>(null);
+  const byFolder = useMemo(() => contactsByFolder(instances), [instances]);
+  const aliasRef = useRef<HTMLInputElement>(null);
+  // Set to put the cursor in Alias once the start that asked for it is over (Alias
+  // is disabled while busy).
+  const focusAlias = useRef(false);
   // Whether OpenCode can start, while it's selected. A problem is a warning, not a
   // block, as a missing `opencode` always was: it can be installed or upgraded
   // before the contact's next start.
@@ -102,22 +144,38 @@ export function NewInstanceDialog({
     };
   }, [open, backend]);
 
-  // Re-check duplicate when path or backend changes
+  // A refusal is about the folder and backend it was for: moving to another folder
+  // or backend clears it. The rows' "● running" tag tells beforehand.
+  const openTarget = browser.target;
+  const typed = browser.query;
   useEffect(() => {
-    if (!open || mode !== "open" || !path.trim()) {
-      setShowDuplicateWarning(false);
-      return;
+    if (mode !== "open") return;
+    setShowDuplicateWarning(false);
+    setError("");
+  }, [mode, openTarget, backend, typed]);
+
+  // The question and Start another are about one folder and backend: gone once Open
+  // folder points elsewhere. By what it points at, not by its changing: a click on
+  // another row moves the highlight and asks in one go.
+  useEffect(() => {
+    if (question && (question.path !== openTarget || question.backend !== backend)) {
+      setQuestion(null);
     }
-    let cancelled = false;
-    window.electronAPI
-      .hasRunningInstanceAt(path.trim(), backend)
-      .then((dup) => {
-        if (!cancelled) setShowDuplicateWarning(dup);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, mode, path, backend]);
+    if (anotherFor !== null && anotherFor !== openTarget) setAnotherFor(null);
+  }, [question, anotherFor, openTarget, backend]);
+
+  useEffect(() => {
+    if (busy || !focusAlias.current) return;
+    focusAlias.current = false;
+    aliasRef.current?.focus();
+  }, [busy]);
+
+  // Where Open folder points now, for a start to drop its checks' answers when the
+  // builder has moved to another folder or backend while they ran.
+  const pointsAt = useRef({ target: openTarget, backend });
+  useEffect(() => {
+    pointsAt.current = { target: openTarget, backend };
+  }, [openTarget, backend]);
 
   // The folder git would make, and whether something is there already. Empty folder
   // name means the repo's, as `git clone <url>`.
@@ -153,8 +211,9 @@ export function NewInstanceDialog({
   };
 
   const reset = () => {
-    setPath("");
     setAlias("");
+    setQuestion(null);
+    setAnotherFor(null);
     setUrl("");
     setParent("");
     setFolderName("");
@@ -175,26 +234,34 @@ export function NewInstanceDialog({
     }
   };
 
-  // Every way into a session: the folder exists, the alias rule holds.
-  const startIn = async (folder: string, nextMode: Mode) => {
+  // Every way into a session: the folder exists, the alias rule holds. `stillWanted`
+  // is asked once the check is back: false drops the start.
+  const startIn = async (folder: string, nextMode: Mode, stillWanted = () => true) => {
     const duplicate = await window.electronAPI.hasRunningInstanceAt(folder, backend);
+    if (!stillWanted()) return;
     if (duplicate && !alias.trim()) {
-      if (nextMode === "open") setShowDuplicateWarning(true);
+      if (nextMode === "open") {
+        setShowDuplicateWarning(true);
+        focusAlias.current = true;
+      }
       setError("Alias is required when a duplicate instance exists");
       return;
     }
     window.localStorage.setItem(LAST_BACKEND_KEY, backend);
     window.localStorage.setItem(LAST_MODE_KEY, nextMode);
+    // A session started from the browser is a pick: the next New opens beside it.
+    if (nextMode === "open") rememberPick(folder);
     onSubmit(folder, alias.trim() || undefined, backend);
     reset();
   };
 
-  const handleBrowse = async () => {
-    const dir = await window.electronAPI.selectDirectory();
-    if (dir) {
-      setPath(dir);
-      setError("");
-    }
+  // Go to it: the session running in the picked folder, instead of a second one.
+  const goToRunning = () => {
+    if (!question) return;
+    rememberPick(question.path);
+    const id = question.contact.id;
+    reset();
+    onGoTo(id);
   };
 
   const handleBrowseParent = async () => {
@@ -205,18 +272,36 @@ export function NewInstanceDialog({
     }
   };
 
-  const handleSubmit = () => exclusive(async () => {
+  // Open folder's Create, and Enter or a click on a row that starts (FolderBrowser).
+  // `path` is exact: a row's folder, or a typed path readQuery has trimmed. A
+  // session running there with the chosen backend is asked about first; while the
+  // question shows, a pick of the folder is Go to it. `another`: Start another.
+  const startOn = (path: string | null, another = false) => exclusive(async () => {
     clearMessages();
-    if (!path.trim()) {
+    if (!path) {
       setError("Please select a project directory");
       return;
     }
-    const folder = await window.electronAPI.checkFolder(path);
-    if (folder.kind !== "directory") {
+    const running = runningAt(byFolder, path, backend);
+    const action = pickAction(path, running, question?.path ?? null, another ? path : anotherFor);
+    if (action === "go-to") {
+      goToRunning();
+      return;
+    }
+    if (action === "ask" && running) {
+      setQuestion({ path, backend, contact: running });
+      return;
+    }
+    const asked = backend;
+    const stillWanted = () =>
+      pointsAt.current.target === path && pointsAt.current.backend === asked;
+    const folder = await exactFolder(path);
+    if (!stillWanted()) return;
+    if (!folder.exists) {
       setError(notAFolder(folder.path));
       return;
     }
-    await startIn(folder.path, "open");
+    await startIn(folder.path, "open", stillWanted);
   });
 
   const handleClone = () => exclusive(async () => {
@@ -277,8 +362,19 @@ export function NewInstanceDialog({
   const targetTaken = mode === "clone" && target !== null && target.kind !== "missing";
 
   return (
-    <div className="dialog-overlay" onClick={handleClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+    <div className="dialog-overlay new-instance-overlay" onClick={handleClose}>
+      <div
+        className="dialog new-instance-dialog"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // 229: a key an input method took (see boxIntent).
+          if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          // Its Esc only: an open diff window listens for Esc on the document.
+          e.preventDefault();
+          e.stopPropagation();
+          handleClose();
+        }}
+      >
         <h3 className="dialog-title">New Instance</h3>
 
         <div className="mode-tabs">
@@ -340,25 +436,30 @@ export function NewInstanceDialog({
 
         {mode === "open" && (
           <>
-            <div className="dialog-field">
-              <label>Project Directory</label>
-              <div className="path-input-row">
-                <input
-                  type="text"
-                  value={path}
-                  onChange={(e) => {
-                    setPath(e.target.value);
-                    setError("");
-                  }}
-                  placeholder="/path/to/project"
-                  className="dialog-input"
-                  disabled={busy}
-                />
-                <button className="browse-btn" disabled={busy} onClick={handleBrowse}>
-                  Browse
-                </button>
-              </div>
-            </div>
+            <FolderBrowser
+              browser={browser}
+              byFolder={byFolder}
+              backend={backend}
+              busy={busy}
+              onStart={(folder) => void startOn(folder)}
+              onEdit={() => setError("")}
+              question={
+                question && {
+                  path: question.path,
+                  backendLabel: backendLabel(backend),
+                  name: question.contact.name,
+                }
+              }
+              onGoToRunning={() => {
+                if (!busyRef.current) goToRunning();
+              }}
+              onStartAnother={() => {
+                if (!question) return;
+                setQuestion(null);
+                setAnotherFor(question.path);
+                void startOn(question.path, true);
+              }}
+            />
 
             {showDuplicateWarning && (
               <div className="dialog-warning">
@@ -468,6 +569,7 @@ export function NewInstanceDialog({
           </label>
           <input
             type="text"
+            ref={aliasRef}
             value={alias}
             disabled={busy}
             onChange={(e) => setAlias(e.target.value)}
@@ -488,6 +590,13 @@ export function NewInstanceDialog({
         )}
 
         <div className="dialog-actions">
+          {mode === "open" && (
+            <span className="dialog-keys">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> choose · <kbd>Enter</kbd> start or open · <kbd>→</kbd> go in ·{" "}
+              <kbd>←</kbd> back · <kbd>Esc</kbd> close
+            </span>
+          )}
           <button
             className="dialog-btn cancel"
             disabled={busy && !cloning}
@@ -496,7 +605,7 @@ export function NewInstanceDialog({
             {cloning ? "Cancel clone" : "Cancel"}
           </button>
           {mode === "open" ? (
-            <button className="dialog-btn primary" disabled={busy} onClick={handleSubmit}>
+            <button className="dialog-btn primary" disabled={busy} onClick={() => void startOn(openTarget)}>
               Create
             </button>
           ) : (
