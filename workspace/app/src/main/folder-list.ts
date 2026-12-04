@@ -86,32 +86,16 @@ async function hasListedFolder(folder: string, inside: Dirent[]): Promise<boolea
   return linked.includes(true);
 }
 
-// What a folder's `.git` says. A folder holds the index; a file is a worktree's
-// pointer to one elsewhere, which would mean reading it, so a worktree has its
-// folder time only. A link counts as what it points at, and a link to nothing is
-// no repo.
-async function gitOf(
-  folder: string,
-  git: Dirent | undefined
-): Promise<{ isRepo: boolean; indexTime: number }> {
-  if (!git) return { isRepo: false, indexTime: 0 };
-  const dotGit = join(folder, ".git");
-  const kind = git.isSymbolicLink()
-    ? await stat(dotGit).then(
-        (s) => (s.isDirectory() ? "folder" : s.isFile() ? "file" : null),
-        () => null
-      )
-    : git.isDirectory()
-      ? "folder"
-      : git.isFile()
-        ? "file"
-        : null;
-  if (kind !== "folder") return { isRepo: kind === "file", indexTime: 0 };
-  const indexTime = await stat(join(dotGit, "index")).then(
-    (s) => Math.trunc(s.mtimeMs),
-    () => 0
+// Whether a folder's `.git` makes it a repo: a folder, or a file (a worktree's
+// pointer to one elsewhere). A link counts as what it points at, and a link to
+// nothing is no repo.
+async function isRepoOf(folder: string, git: Dirent | undefined): Promise<boolean> {
+  if (!git) return false;
+  if (!git.isSymbolicLink()) return git.isDirectory() || git.isFile();
+  return stat(join(folder, ".git")).then(
+    (s) => s.isDirectory() || s.isFile(),
+    () => false
   );
-  return { isRepo: true, indexTime };
 }
 
 // One row, "skip" for something that isn't a folder (a file behind a link, a link
@@ -120,9 +104,9 @@ async function gitOf(
 // mode 0400): then the whole listing is "can't read", not a list with rows missing.
 // A link whose target alone is out of reach is only skipped.
 //
-// "Last changed" is the newer of the folder's own time and its `.git/index`: a
-// repo's folder time moves only when its top level changes, its index on every
-// stage, commit and checkout.
+// "Last changed" is the folder's own time. Its `.git/index` time was tried too, and
+// on the builder's real folders (2026-12-05) it ranked worse: tools refresh the index
+// of repos nobody is working in, which pushed the projects in use down the list.
 async function entryOf(
   folder: string,
   name: string,
@@ -148,19 +132,14 @@ async function entryOf(
   const inside = await readdir(full, { withFileTypes: true }).catch(() => null);
   // Can't look inside: going in shows why.
   if (!inside) return unseen;
-  const [git, hasFolders] = await Promise.all([
-    gitOf(
+  const [isRepo, hasFolders] = await Promise.all([
+    isRepoOf(
       full,
       inside.find((d) => d.name === ".git")
     ),
     hasListedFolder(full, inside),
   ]);
-  return {
-    name,
-    changedAt: Math.max(changed, git.indexTime),
-    isRepo: git.isRepo,
-    hasFolders,
-  };
+  return { name, changedAt: changed, isRepo, hasFolders };
 }
 
 // Accepts "~", "~/x" or an absolute path. Never throws for anything on disk: a

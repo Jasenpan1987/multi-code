@@ -315,7 +315,7 @@ export interface TypedFolder {
 }
 
 // One subfolder in the New dialog's browser (epic projects). `changedAt` (ms since
-// epoch) is the newer of the folder's own time and its `.git/index`. `isRepo`: a
+// epoch) is the folder's own modification time. `isRepo`: a
 // `.git` folder or file (a worktree) is there. `hasFolders`: it has folders inside
 // other than hidden ones and node_modules. A folder that can't be read, or that
 // macOS asks permission for (Desktop, Documents, Downloads, iCloud Drive, a volume),

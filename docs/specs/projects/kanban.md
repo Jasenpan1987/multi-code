@@ -62,8 +62,8 @@ filters the folder, a click or Enter on a project starts the session.
 - **Blocks:** T-1403
 - **Blocked by:** none
 - **Parallel with:** T-1402, T-1405
-- **Notes:** "Last changed": the newer of the folder's own modification time and its
-  `.git/index` time (a git repo's folder time moves only when its top level changes).
+- **Notes:** "Last changed": the folder's own modification time. (The newer of it and
+  `.git/index` was built first; on the builder's real folders it ranked worse, 2026-12-05.)
   Check on the builder's real folders that this puts the projects in use first. Read only
   names, times and `.git`; never file contents. Target: 500 subfolders listed within
   200 ms. The 2026-11-04 `lastPickedParent` (in memory) and `clone-default-parent` should

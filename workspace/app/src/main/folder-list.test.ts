@@ -151,7 +151,7 @@ describe("listFolder", () => {
     for (const name of ["to-folder", "to-file", "dangling"]) setTime(path.join(home, "code", name), now - 5 * DAY);
 
     const entries = await entriesOf("~/code");
-    expect(entries["to-folder"]).toMatchObject({ isRepo: true, changedAt: now - DAY });
+    expect(entries["to-folder"]).toMatchObject({ isRepo: true, changedAt: now - 5 * DAY });
     expect(entries["to-file"]).toMatchObject({ isRepo: true, changedAt: now - 5 * DAY });
     expect(entries.dangling.isRepo).toBe(false);
   });
@@ -177,22 +177,19 @@ describe("listFolder", () => {
     expect(entries["with-file-link"].hasFolders).toBe(false);
   });
 
-  it("dates a folder by the newer of its own time and its .git/index", async () => {
+  it("dates a folder by its own time, not by its .git/index", async () => {
     // Whole seconds: some filesystems keep no finer times.
     const now = Math.floor(Date.now() / 1000) * 1000;
     const staged = mkdir("code", "staged");
     touch(path.join(staged, ".git", "index"), now - 2 * DAY);
     setTime(path.join(staged, ".git"), now - 50 * DAY);
     setTime(staged, now - 30 * DAY);
-    const touched = mkdir("code", "touched");
-    touch(path.join(touched, ".git", "index"), now - 40 * DAY);
-    setTime(touched, now - 3 * DAY);
     const plain = mkdir("code", "plain");
     setTime(plain, now - 9 * DAY);
 
     const entries = await entriesOf("~/code");
-    expect(entries.staged.changedAt).toBe(now - 2 * DAY);
-    expect(entries.touched.changedAt).toBe(now - 3 * DAY);
+    expect(entries.staged.changedAt).toBe(now - 30 * DAY);
+    expect(entries.staged.isRepo).toBe(true);
     expect(entries.plain.changedAt).toBe(now - 9 * DAY);
   });
 
