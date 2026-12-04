@@ -578,6 +578,30 @@ body,
   min-width: 0;
 }
 
+/* A project name whose start other projects share (projectNameSplitter): that start
+   gives way first and is drawn lighter, so the part that tells projects apart stays
+   in sight. Its ellipsis always shows, so a cut name never looks whole. */
+.split-name {
+  display: flex;
+}
+
+.name-shared {
+  flex: 0 1000 auto;
+  min-width: 1.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.6;
+}
+
+.name-own {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Folded: how many sessions it holds. */
 .group-count {
   font-size: 10px;

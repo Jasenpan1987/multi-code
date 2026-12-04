@@ -64,10 +64,13 @@ function lowerEach(text: string): string {
 
 /**
  * The grey prefix length for each name, computed over one folder's names: the
- * longest prefix ending in "-" that SHARED_PREFIX_MIN or more of the names start
- * with, and that is shorter than the name, so a name never greys whole.
+ * longest prefix ending in "-" that `min` or more of the names start with (by default
+ * SHARED_PREFIX_MIN), and that is shorter than the name, so a name never greys whole.
  */
-export function sharedPrefixLengths(names: string[]): Map<string, number> {
+export function sharedPrefixLengths(
+  names: readonly string[],
+  min = SHARED_PREFIX_MIN
+): Map<string, number> {
   const counts = new Map<string, number>();
   // Each name's prefixes, shortest first, kept for the second pass.
   const prefixesOf = names.map((name) => {
@@ -85,7 +88,7 @@ export function sharedPrefixLengths(names: string[]): Map<string, number> {
     const prefixes = prefixesOf[i];
     for (let j = prefixes.length - 1; j >= 0; j--) {
       const prefix = prefixes[j];
-      if (prefix.length < name.length && (counts.get(prefix) ?? 0) >= SHARED_PREFIX_MIN) {
+      if (prefix.length < name.length && (counts.get(prefix) ?? 0) >= min) {
         length = prefix.length;
         break;
       }

@@ -7,6 +7,7 @@ import {
 } from "../../shared/projectGroups";
 import {
   NEW_SESSION,
+  projectNameSplitter,
   foldAllOthers,
   hiddenUnread,
   newSessionChoices,
@@ -275,5 +276,36 @@ describe("fold all others, unfold all", () => {
       stoppedShown: ["/work/b"],
       stoppedProjectsOpen: true,
     });
+  });
+});
+
+describe("projectNameSplitter", () => {
+  const names = [
+    "acme-corp-admin-notifications",
+    "acme-corp-admin-users",
+    "acme-corp-api-payments",
+    "multi-tool",
+    "shop-frontend",
+  ];
+  const split = projectNameSplitter(names);
+
+  it("splits at the longest start another project shares, so the parts that differ stay", () => {
+    expect(split("acme-corp-admin-notifications")).toEqual({
+      shared: "acme-corp-admin-",
+      own: "notifications",
+    });
+    expect(split("acme-corp-admin-users")).toEqual({ shared: "acme-corp-admin-", own: "users" });
+    expect(split("acme-corp-api-payments")).toEqual({ shared: "acme-corp-", own: "api-payments" });
+  });
+
+  it("leaves a name whole when no other project starts the same", () => {
+    expect(split("multi-tool")).toEqual({ shared: "", own: "multi-tool" });
+    expect(split("shop-frontend")).toEqual({ shared: "", own: "shop-frontend" });
+  });
+
+  it("never makes a whole name the shared part", () => {
+    const twins = projectNameSplitter(["shop-", "shop-api"]);
+    expect(twins("shop-")).toEqual({ shared: "", own: "shop-" });
+    expect(twins("shop-api")).toEqual({ shared: "shop-", own: "api" });
   });
 });

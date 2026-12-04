@@ -12,6 +12,7 @@ import {
 } from "../../shared/projectGroups";
 import type { BackendAvailability, BackendName } from "../../shared/types";
 import { backendLabel, unavailableReason } from "./duplicateOptions";
+import { sharedPrefixLengths } from "./folderFilter";
 import { firstLine } from "./sessionNotes";
 
 /** What a row's name reads, and whether it is a stand-in, drawn in grey italics. */
@@ -54,6 +55,29 @@ export function memberRowName(session: {
 export function soloProjectLine(session: { name: string; cwd: string }): string | null {
   const project = projectName(session.cwd);
   return project === session.name ? null : project;
+}
+
+/**
+ * A project's name as the sidebar draws it: the start it shares with another
+ * project's name, which gives way first when the name is cut, and the rest, which
+ * tells the projects apart. `shared` is "" when no other project starts the same.
+ */
+export interface SplitName {
+  shared: string;
+  own: string;
+}
+
+/**
+ * How to split each project name of the sidebar: at the longest start ending in "-"
+ * that at least one other project's name has too, and shorter than the name. The
+ * builder's repos share one long prefix; cut at the end, every header read the same.
+ */
+export function projectNameSplitter(names: readonly string[]): (name: string) => SplitName {
+  const lengths = sharedPrefixLengths(names, 2);
+  return (name) => {
+    const at = lengths.get(name) ?? 0;
+    return { shared: name.slice(0, at), own: name.slice(at) };
+  };
 }
 
 /** The header button of a project with a running session that shows its stopped

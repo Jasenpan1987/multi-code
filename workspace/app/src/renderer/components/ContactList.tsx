@@ -20,6 +20,7 @@ import {
   memberRowName,
   newSessionChoices,
   projectDropChanges,
+  projectNameSplitter,
   setStoppedShown,
   showStoppedLabel,
   showStoppedTitle,
@@ -28,10 +29,11 @@ import {
   toggleProjectFold,
   toggleStoppedProjects,
   unfoldAll,
+  type SplitName,
 } from "./projectRows";
 import type { FoldChange } from "../hooks/useSidebarFold";
 import type { SelectSource } from "./sessionJump";
-import type { GroupedList, ProjectGroup } from "../../shared/projectGroups";
+import { projectName, type GroupedList, type ProjectGroup } from "../../shared/projectGroups";
 import type {
   BackendAvailability,
   BackendName,
@@ -54,6 +56,27 @@ function contextTitle(usage: ContextUsage): string {
     parts.push(`as of ${new Date(usage.updatedAt).toLocaleTimeString()}`);
   }
   return parts.join(" · ");
+}
+
+// A project's name with the start other projects share drawn apart, so that start
+// gives way first when the sidebar cuts the name (projectNameSplitter).
+function ProjectName({ parts, className }: { parts: SplitName; className: string }) {
+  if (!parts.shared) return <span className={className}>{parts.own}</span>;
+  return (
+    <span className={`${className} split-name`}>
+      {/* A cut text always keeps its first letter, which crowds out the "…"; the
+          zero-width space is that letter, so only "…" shows. */}
+      <span className="name-shared">{"\u200B" + parts.shared}</span>
+      <span className="name-own">{parts.own}</span>
+    </span>
+  );
+}
+
+// The name, or one of its parts, ends in an ellipsis. CSS can't tell.
+function isCut(name: HTMLElement): boolean {
+  return [name, ...name.querySelectorAll<HTMLElement>("span")].some(
+    (el) => el.scrollWidth > el.clientWidth
+  );
 }
 
 // The percentage *replaces* the count rather than joining it, and only because of
@@ -205,6 +228,9 @@ export function ContactList({
   // see contactHotkeys. The digits go to the rows in sight, top to bottom.
   const [showHotkeys, setShowHotkeys] = useState(false);
   const hotkeyIds = hotkeyTargets(grouped.visibleRows.map((id) => ({ id })));
+  // Over every project in the list, folded or not, so a name splits the same way
+  // whichever projects are in sight.
+  const splitName = projectNameSplitter([...grouped.running, ...grouped.stopped].map((g) => g.name));
   // For the key listener, subscribed once.
   const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, jumpFrom, onOpenSession });
   hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, jumpFrom, onOpenSession };
@@ -360,11 +386,13 @@ export function ContactList({
     const label =
       kind === "member" ? memberRowName(inst) : { text: inst.name, placeholder: false };
     const projectLine = kind === "solo" ? soloProjectLine(inst) : null;
-    const nameEl = (
-      <span className={`contact-name${label.placeholder ? " row-default" : ""}`}>
-        {label.text}
-      </span>
-    );
+    const nameClass = `contact-name${label.placeholder ? " row-default" : ""}`;
+    const nameEl =
+      kind === "solo" && label.text === projectName(inst.cwd) ? (
+        <ProjectName parts={splitName(label.text)} className={nameClass} />
+      ) : (
+        <span className={nameClass}>{label.text}</span>
+      );
     return (
       <div
         key={inst.id}
@@ -383,7 +411,7 @@ export function ContactList({
           const name = e.currentTarget.querySelector<HTMLElement>(".contact-name");
           // Only a name the sidebar cuts short gets a bubble. Measured here,
           // because CSS can't tell whether the ellipsis is showing.
-          if (!name || name.scrollWidth <= name.clientWidth) return;
+          if (!name || !isCut(name)) return;
           const row = e.currentTarget.getBoundingClientRect();
           setNameTip({
             text: label.text,
@@ -437,7 +465,7 @@ export function ContactList({
         ) : (
           <span className="row-text">
             {nameEl}
-            <span className="row-project">{projectLine}</span>
+            <ProjectName parts={splitName(projectLine)} className="row-project" />
           </span>
         )}
         {inst.note && (
@@ -578,7 +606,7 @@ export function ContactList({
           <span className="group-chevron" aria-hidden="true">
             {g.folded ? "▶" : "▼"}
           </span>
-          <span className="group-name">{g.name}</span>
+          <ProjectName parts={splitName(g.name)} className="group-name" />
           {g.folded && <span className="group-count">{g.sessions.length}</span>}
           <span className="group-tail">
             {g.folded && g.working && (
