@@ -28,10 +28,13 @@ const PRIVACY_PROTECTED = {
   everyChildOf: ["/Volumes"],
 };
 
+// Compared ignoring letter case: macOS's disk does by default, so `~/documents` is
+// `~/Documents` there. On a case-sensitive volume this only guards a little more.
 export function isPrivacyProtected(full: string, home: string): boolean {
-  if (PRIVACY_PROTECTED.everyChildOf.includes(dirname(full))) return true;
+  const lower = full.toLowerCase();
+  if (PRIVACY_PROTECTED.everyChildOf.some((p) => p.toLowerCase() === dirname(lower))) return true;
   const root = resolve(home);
-  return PRIVACY_PROTECTED.inHome.some((rel) => full === join(root, rel));
+  return PRIVACY_PROTECTED.inHome.some((rel) => lower === join(root, rel).toLowerCase());
 }
 
 // Whether `full` is, or is inside, a folder macOS asks about (by the path as given).

@@ -168,3 +168,12 @@ describe("never looking inside a folder macOS asks about", () => {
     expect(safeRealPath(path.join(link, ".git"), home)).toBe(path.join(main, ".git"));
   });
 });
+
+describe("the privacy check and letter case", () => {
+  it("takes another case of a protected folder's name as that folder, as macOS's disk does", () => {
+    fs.mkdirSync(path.join(home, "Documents", "Receipts"), { recursive: true });
+    fs.mkdirSync(path.join(home, "Desktop"));
+    expect(safeRealPath(path.join(home, "documents", "Receipts"), home)).toBeNull();
+    expect(safeRealPath(path.join(home, "DESKTOP"), home)).toBeNull();
+  });
+});
