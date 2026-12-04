@@ -1,6 +1,6 @@
 # PRD: Projects
 
-**Version:** 1.1
+**Version:** 1.2
 **Last Updated:** 2026-12-05
 **Status:** approved
 **Owner:** Jasen
@@ -168,6 +168,7 @@ and each project's sessions sit together.
 - [ ] Inside a project, running sessions come first, then stopped ones, each in the builder's order.
 - [ ] In a project with a running session, its stopped sessions fold away behind an "N stopped" button in the project's header (with their unread total); a click shows them, and "hide stopped" folds them again. (changed v1.1: a button in the header, not a line of its own, to keep the list short)
 - [ ] Projects with a running session come first, in the builder's order. Projects with none are under "Stopped projects (N)" at the bottom, folded by default, in the builder's order.
+- [ ] When the sidebar starts with no session running (as after every launch), "Stopped projects" is open, whatever was saved; a click shuts it as usual. (added v1.2)
 - [ ] A project whose last running session stops goes to Stopped projects; one whose session starts goes back to its place.
 - [ ] ~~The session shown in the terminal is never folded away.~~ (changed v1.1) The builder's fold wins: a header (or the shut Stopped projects) that holds the session on screen stays folded and shows a mark. A stopped session that is selected stays drawn under its project's running rows. Every way of opening a session other than a click on its row (Option+Shift+↓/↑, the notes jump, the startup notes bar, New → Go to it, a new session) opens whatever folds it away first.
 
@@ -250,4 +251,5 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.2 (2026-12-05): After QA, the builder chose that "Stopped projects" opens when the sidebar starts with no session running (B3), so the list is not one line after a launch.
 - v1.1 (2026-12-05): Changes made while building, each decided by the supervisor and logged in `.omt/projects-decisions.md`: the builder's fold wins over the shown session and jumps open what hides it (B3); "N stopped" is a button in the header (B3); no reads inside macOS-protected folders, `Library` hidden at home, a folder dated by its own time (A1, the last after a check on the builder's real folders); Esc closes the dialog (A1); held keys never reach a session (A6); size limits for the sidebar (non-functional).

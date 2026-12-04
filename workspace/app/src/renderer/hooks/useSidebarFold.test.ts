@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EMPTY_FOLD, type FoldState } from "../../shared/projectGroups";
-import { createFoldKeeper, type FoldStore } from "./useSidebarFold";
+import { createFoldKeeper, foldAtStart, type FoldStore } from "./useSidebarFold";
 
 const SAVED: FoldState = { folded: ["/w/a"], stoppedShown: [], stoppedProjectsOpen: true };
 
@@ -125,5 +125,25 @@ describe("createFoldKeeper", () => {
     await keeper.update(fold("/w/b"));
     expect(drawn).toEqual([]);
     expect(s.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("foldAtStart", () => {
+  const shut: FoldState = { folded: ["/w/a"], stoppedShown: [], stoppedProjectsOpen: false };
+
+  it("opens Stopped projects when the sidebar starts with no session running", () => {
+    const stopped = [{ status: "stopped" as const }, { status: "stopped" as const }];
+    expect(foldAtStart(shut, stopped)).toEqual({ ...shut, stoppedProjectsOpen: true });
+    expect(foldAtStart(shut, [])).toEqual({ ...shut, stoppedProjectsOpen: true });
+  });
+
+  it("keeps the folds as saved while a session runs, as after reloading the window", () => {
+    const some = [{ status: "stopped" as const }, { status: "running" as const }];
+    expect(foldAtStart(shut, some)).toBe(shut);
+  });
+
+  it("keeps an open section as it is", () => {
+    const open = { ...shut, stoppedProjectsOpen: true };
+    expect(foldAtStart(open, [{ status: "stopped" as const }])).toBe(open);
   });
 });

@@ -339,3 +339,6 @@ a `+` per project, and the keys working across projects.
   sidebar; a late terminal focus gives way to what took the focus since; Enter in Alias
   means Create. Bug 4 (the sidebar is one line after a restart) goes to the builder; bug 5
   (`cloneRepo` tests) predates the epic. Next: the builder's check, then the release.
+- 2026-12-05: The builder chose to open "Stopped projects" when the sidebar starts with no
+  session running (QA bug 4; PRD v1.2). GPT review of the QA fixes: a late focus also gives
+  way to a dialog opened since; `_` in names and two names ending alike left as they are.
