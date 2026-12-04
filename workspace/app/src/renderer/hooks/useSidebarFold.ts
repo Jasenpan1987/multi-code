@@ -38,7 +38,8 @@ export interface FoldStore {
  * The folds the sidebar starts with: as saved, but with "Stopped projects" open when
  * no session runs. Every session is stopped after a launch, so a section left shut
  * made the whole list that one line (QA, T-1411; the builder's call, 2026-12-05). Not
- * saved; a click shuts it as ever. A reload with sessions running keeps the folds.
+ * saved by itself: the next fold change saves the folds as drawn, the section open
+ * with them. A click shuts it as ever. A reload with sessions running keeps the folds.
  */
 export function foldAtStart(
   fold: FoldState,
