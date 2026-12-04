@@ -4,6 +4,7 @@ import {
   boxIntent,
   browserTarget,
   closesDialog,
+  submitsFromAlias,
   browserView,
   canGoIn,
   completePath,
@@ -628,5 +629,32 @@ describe("boxIntent", () => {
     expect(boxIntent(key("Backspace", { altKey: true }), empty, false, true)).toBeNull();
     expect(boxIntent(key("ArrowDown", { ctrlKey: true }), typed, false, true)).toBeNull();
     expect(boxIntent(key("a"), typed, false, true)).toBeNull();
+  });
+});
+
+describe("submitsFromAlias", () => {
+  const press = (k: string, more: Partial<BoxKey> = {}): BoxKey => ({
+    key: k,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    isComposing: false,
+    keyCode: 0,
+    repeat: false,
+    ...more,
+  });
+
+  it("takes a fresh, plain Enter as Create", () => {
+    expect(submitsFromAlias(press("Enter"))).toBe(true);
+  });
+
+  it("leaves a held Enter, an input method's Enter and other keys alone", () => {
+    expect(submitsFromAlias(press("Enter", { repeat: true }))).toBe(false);
+    expect(submitsFromAlias(press("Enter", { isComposing: true }))).toBe(false);
+    expect(submitsFromAlias(press("Enter", { keyCode: 229 }))).toBe(false);
+    expect(submitsFromAlias(press("Enter", { shiftKey: true }))).toBe(false);
+    expect(submitsFromAlias(press("Enter", { metaKey: true }))).toBe(false);
+    expect(submitsFromAlias(press("a"))).toBe(false);
   });
 });

@@ -12,7 +12,14 @@ import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
 import { swallowHeldKeyRepeats } from "./dropFlow";
 import { backendLabel } from "./duplicateOptions";
 import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
-import { closesDialog, contactsByFolder, pickAction, runningAt, startThenRemember } from "./folderBrowsing";
+import {
+  closesDialog,
+  contactsByFolder,
+  pickAction,
+  runningAt,
+  startThenRemember,
+  submitsFromAlias,
+} from "./folderBrowsing";
 
 const LAST_BACKEND_KEY = "multicode.lastBackend";
 const LAST_MODE_KEY = "multicode.lastNewMode";
@@ -620,6 +627,23 @@ export function NewInstanceDialog({
             value={alias}
             disabled={busy}
             onChange={(e) => setAlias(e.target.value)}
+            onKeyDown={(e) => {
+              const k = {
+                key: e.key,
+                shiftKey: e.shiftKey,
+                altKey: e.altKey,
+                ctrlKey: e.ctrlKey,
+                metaKey: e.metaKey,
+                isComposing: e.nativeEvent.isComposing,
+                keyCode: e.keyCode,
+                repeat: e.repeat,
+              };
+              if (!submitsFromAlias(k)) return;
+              e.preventDefault();
+              // What Create (or Clone) would do, as that button stands.
+              if (mode === "open") void startOn(openTarget);
+              else if (!(busy || targetTaken)) void handleClone();
+            }}
             placeholder="e.g. frontend, api-fix"
             className="dialog-input full"
           />

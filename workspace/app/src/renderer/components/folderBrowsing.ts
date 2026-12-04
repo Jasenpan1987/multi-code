@@ -439,6 +439,23 @@ export function closesDialog(
   return k.key === "Escape" && !k.isComposing && k.keyCode !== 229 && !inDiffWindow;
 }
 
+// Whether a key in the Alias box means Create: a fresh, plain Enter. Start another
+// with no alias puts the cursor there mid-way through a keyboard flow (QA, T-1411).
+// Not a held Enter's repeat (the Enter that chose Start another may still be down),
+// nor one an input method took to end what it is composing (229, as in boxIntent).
+export function submitsFromAlias(k: BoxKey): boolean {
+  return (
+    k.key === "Enter" &&
+    !k.repeat &&
+    !k.isComposing &&
+    k.keyCode !== 229 &&
+    !k.shiftKey &&
+    !k.altKey &&
+    !k.ctrlKey &&
+    !k.metaKey
+  );
+}
+
 // The "already running" question as a key, the same over renders while it asks
 // about the same folder, backend and session (the dialog makes a new object each
 // render): the focus goes to Go to it once, as it appears. Null with no question.
