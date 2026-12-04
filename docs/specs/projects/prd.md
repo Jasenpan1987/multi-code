@@ -1,7 +1,7 @@
 # PRD: Projects
 
-**Version:** 1.0
-**Last Updated:** 2026-12-02
+**Version:** 1.1
+**Last Updated:** 2026-12-05
 **Status:** approved
 **Owner:** Jasen
 
@@ -52,8 +52,11 @@ and each project's sessions sit together.
 - [ ] A row whose folder already has a session in Multi-Code shows "● running" when a session with the chosen backend runs there, else "N in Multi-Code"; hovering it names those sessions.
 - [ ] With nothing typed, the first row is "Use this folder: <name>", then the folders, most recently changed first. ⚠️ Assumption: recent change, not name (G-1204).
 - [ ] A folder Multi-Code can't read shows "Can't read this folder", and going up still works.
+- [ ] Listing a folder never reads inside a folder macOS asks permission for (`~/Desktop`, `~/Documents`, `~/Downloads`, iCloud Drive, each volume under `/Volumes`): such a row shows `›` and its own time, and is not taken for a project. Going into one asks macOS, as Finder does. (added v1.1)
+- [ ] The home folder's list leaves out `Library`, as Finder does. (added v1.1)
+- [ ] "Changed" is the folder's own modification time. (added v1.1)
 
-**Notes:** Clone from Git, Backend and Alias are unchanged.
+**Notes:** Clone from Git, Backend and Alias are unchanged. Esc closes the dialog (it had no Esc before; added v1.1).
 
 ### Story A2: It opens where I picked last
 
@@ -114,6 +117,7 @@ and each project's sessions sit together.
 **Acceptance Criteria:**
 - [ ] Picking a folder where a session with the chosen backend runs shows, under its row: "A <Claude Code|OpenCode> session is already running here: <name>", with Go to it and Start another. Nothing starts yet.
 - [ ] Enter (or Create) means Go to it: the dialog closes and the sidebar switches to that session.
+- [ ] A held Enter only raises the question; Go to it takes a fresh Enter. Keys held through Go to it or a start never reach the session's terminal. (added v1.1)
 - [ ] Start another follows today's rule: a second session in that folder with that backend needs an Alias. With Alias empty, the dialog shows today's warning and puts the cursor in Alias.
 
 ### Story A7: Typed paths still work
@@ -162,10 +166,10 @@ and each project's sessions sit together.
 
 **Acceptance Criteria:**
 - [ ] Inside a project, running sessions come first, then stopped ones, each in the builder's order.
-- [ ] In a project with a running session, its stopped sessions fold into one line, "▸ N stopped"; a click shows them, and "▾ hide stopped" folds them again.
+- [ ] In a project with a running session, its stopped sessions fold away behind an "N stopped" button in the project's header (with their unread total); a click shows them, and "hide stopped" folds them again. (changed v1.1: a button in the header, not a line of its own, to keep the list short)
 - [ ] Projects with a running session come first, in the builder's order. Projects with none are under "Stopped projects (N)" at the bottom, folded by default, in the builder's order.
 - [ ] A project whose last running session stops goes to Stopped projects; one whose session starts goes back to its place.
-- [ ] The session shown in the terminal is never folded away: its project, its "N stopped" line and Stopped projects open as needed.
+- [ ] ~~The session shown in the terminal is never folded away.~~ (changed v1.1) The builder's fold wins: a header (or the shut Stopped projects) that holds the session on screen stays folded and shows a mark. A stopped session that is selected stays drawn under its project's running rows. Every way of opening a session other than a click on its row (Option+Shift+↓/↑, the notes jump, the startup notes bar, New → Go to it, a new session) opens whatever folds it away first.
 
 ### Story B4: My order, by drag
 
@@ -204,7 +208,7 @@ and each project's sessions sit together.
 
 - **Performance:** the list shows within 200 ms of opening the dialog or moving into a folder of 500 folders, and filtering keeps up with typing in such a folder. ⚠️ Assumption: targets set by Claude.
 - **Privacy and safety:** the browser reads only folder names, change times, and whether a folder is a git repo. It never reads file contents and writes nothing to disk except Multi-Code's own remembered state.
-- **Compactness:** the grouped sidebar is no taller than today's list for the same sessions when every project is unfolded and the folding rules are on.
+- **Compactness:** the grouped sidebar is no taller than today's list for the same sessions when every project is unfolded and the folding rules are on. Header at most 22 px, a row under a header at most 36 px, a one-session row at most 44 px (added v1.1; measured: the builder's 12 running sessions take 598 px, today's list 684 px).
 
 ## Technical Constraints
 
@@ -246,3 +250,4 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.1 (2026-12-05): Changes made while building, each decided by the supervisor and logged in `.omt/projects-decisions.md`: the builder's fold wins over the shown session and jumps open what hides it (B3); "N stopped" is a button in the header (B3); no reads inside macOS-protected folders, `Library` hidden at home, a folder dated by its own time (A1, the last after a check on the builder's real folders); Esc closes the dialog (A1); held keys never reach a session (A6); size limits for the sidebar (non-functional).

@@ -10,6 +10,8 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 **Why:** Finding an existing project in the macOS picker takes the builder long and tires the eyes: most company repos share one long name prefix, and one folder holds 80 of them. The builder wants to type the part that differs, and to move through folders as in a file browser, so depth doesn't matter. The single list of 35 sessions from 23 folders reads as a mess; T3 Code's group-by-project sidebar showed the way.
 
+**Changed while building (2026-12-02 to 2026-12-05, PRD v1.1):** the builder's fold wins over the session on screen, and every jump opens what folds its target away; "N stopped" is a button in the project header, and the rows are smaller, so the builder's 12 running sessions take 598 px against today's 684 px; the browser never reads inside folders macOS protects, hides `Library` at home, and dates a folder by its own time (the `.git/index` time ranked worse on the builder's real folders); held keys never reach a session after Go to it or a start.
+
 **Source:** builder, 2026-11-28 to 2026-12-01, in session (`docs/timeline/2026-12-01_projects-ideation.md`; mocks in `.omt/probes/t3-ideas/`).
 **Affects:** new epic `docs/specs/projects/`; `renderer/components/NewInstanceDialog.tsx`, `ContactList.tsx`, `contactOrder.ts`, `contactHotkeys.ts`, `main/ipc-handlers.ts`, `settings-store.ts`, `store.ts`.
 
@@ -85,7 +87,7 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 **Decision:** The builder types and dictates into Claude Code's and OpenCode's own input, as before. A paste either CLI would fold (more than three lines or 800 characters), aimed at its own input, is typed in instead: LF between lines, in writes of 150 characters 25 ms apart. A plain click on a character in Claude's input sends the Left or Right presses from the caret to it; OpenCode reads the mouse itself. An always-on input bar of Multi-Code's own was built and tried first; it is parked on branch `feat/input-bar`, not merged.
 
-**Why:** The builder works by voice and fixes misheard words by clicking them. Measured on Claude Code 2.1.322 and OpenCode 2.2.2: both fold only what arrives as a paste (2,400 typed characters in 25 lines showed in full; 1,200 characters in one write were still taken for a paste), and Claude's terminal cursor follows its input caret, so arrow presses land where counted. Keeping the CLIs' input keeps their dialogs, menus, completion, history and inline `[Image #N]` screenshots without Multi-Code standing in for them. Claude also marks a folded paste as text from elsewhere, to be followed only where the typed message asks; typed text is the builder's own. The builder tried both and chose this one ("我比较喜欢这一版").
+**Why:** The builder works by voice and fixes misheard words by clicking them. Measured on Claude Code 2.1.322 and OpenCode 2.2.2: both fold only what arrives as a paste (2,400 typed characters in 25 lines showed in full; 1,200 characters in one write were still taken for a paste), and Claude's terminal cursor follows its input caret, so arrow presses land where counted. Keeping the CLIs' input keeps their dialogs, menus, completion, history and inline `[Image #N]` screenshots without Multi-Code standing in for them. Claude also marks a folded paste as text from elsewhere, to be followed only where the typed message asks; typed text is the builder's own. The builder tried both and chose this one, liking it better.
 
 **Source:** builder, 2026-11-11, in session.
 **Affects:** `renderer/components/TerminalView.tsx`, `typedPaste.ts`, `promptClick.ts`, `promptBox.ts`.
@@ -96,7 +98,7 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 **Decision:** A Claude session's brief comes from a fork of that session (`claude -p --resume <id> --fork-session --no-session-persistence`), started the moment the turn ends, on the session's own model, effort and tools, with every tool call blocked by a hook. The agent sums up what it did since the builder's last message. The agent brief is in the first person and 30 to 45 seconds long, as today. Today's outsider writer stays as the fallback: a cold cache, OpenCode sessions, a fork that fails. Its effort is named in its flags and was set by an accuracy eval, not by speed: `low` for Finished briefs, `high` for Needs-you briefs.
 
-**Why:** The builder found the briefs shallow and wants the working agent to report. The outsider sees only the last 60,000 characters; on the release session it left out one of two tasks, the fork named both. The fork leaves the session, its screen and its files untouched, which the other option (a spoken summary at the end of every reply) does not. On speed the builder said 28.7 s is "完全无法接受", and also "我还是需要准确性，慢一点就慢一点". The eval (64 briefs, judged blind) found no effort more accurate overall, only slower; on dialogs `high` and `xhigh` made no error and `low` once said a file edit "runs the tests". A wrong dialog brief can lead to a wrong approval.
+**Why:** The builder found the briefs shallow and wants the working agent to report. The outsider sees only the last 60,000 characters; on the release session it left out one of two tasks, the fork named both. The fork leaves the session, its screen and its files untouched, which the other option (a spoken summary at the end of every reply) does not. On speed the builder said 28.7 s is completely unacceptable, and also that accuracy still comes first: slower is fine. The eval (64 briefs, judged blind) found no effort more accurate overall, only slower; on dialogs `high` and `xhigh` made no error and `low` once said a file edit "runs the tests". A wrong dialog brief can lead to a wrong approval.
 
 **Consequences:** A warm fork costs $0.06 to $0.07 and takes 13 to 16 s (119k to 145k context); a cold one about $2 on 435k, so none runs cold. The fork must match the session's tools, model and effort, read from the session's record, or it loses the cache. Brief text in the agent's own voice. Needs-you by fork and OpenCode forks are not measured yet.
 
@@ -109,7 +111,7 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 **Decision:** The secretary moves out of the sessions into one bar across the top of the app, on the desktop and the phone, shown while Secretary Mode is on. It shows one brief at a time, named by its session, with its state, its text and Play. Waiting briefs form a queue, Needs you first and oldest first, moved through with ‹ ›. Nothing plays without a tap, on either side. The desktop's card over the terminal and the session header's Secretary button go. The phone gets no secretary of its own: it shows and plays the briefs the Mac already wrote, under the same Secretary Mode, which it can turn on and off. With the secretary on, a push waits for its brief's text (up to 30 s, assumed) and carries the brief's first sentence. Replies in words work from the bar on both sides, and the phone's dialog buttons stay.
 
-**Why:** The builder doesn't want to switch between projects to hear them: "整个 UI 里只有一个小助手……这样我就不用来回来去切每一个项目了". One brief per event keeps the cost where it is and keeps desk and phone saying the same thing. iOS plays the system sound only for a push and needs a tap before a page plays audio; the builder chose tap to listen.
+**Why:** The builder doesn't want to switch between projects to hear them: one secretary for the whole UI, so they never have to switch from project to project. One brief per event keeps the cost where it is and keeps desk and phone saying the same thing. iOS plays the system sound only for a push and needs a tap before a page plays audio; the builder chose tap to listen.
 
 **Consequences:** Replaces "The shown session's secretary speaks on its own" (2026-10-09) and the red-dot click that played a brief (2026-10-07). A Finished brief played to the end, or dismissed with "Got it", marks its session read (assumed, G-806). Pushes arrive up to 30 s later while the secretary is on. The phone link protocol grows the briefs, their audio, the switch and replies.
 
@@ -500,7 +502,7 @@ Append-only log of architectural and product decisions. Each entry: date, decisi
 
 **Decision:** Refines "The secretary's card shows originals" below. The secretary attaches original material only when words can't make it clear, or when the builder needs the exact detail to decide. When the brief alone gets it across, the card has the brief and nothing else. Whatever is attached is still an original, never rewritten.
 
-**Why:** The builder doesn't want detail they don't need: "如果你说话就能直接把这事儿差不多说明白了……就不要放".
+**Why:** The builder doesn't want detail they don't need: if the spoken brief already gets the point across, leave the rest out.
 
 **Source:** builder, 2026-10-07, reviewing `docs/specs/voice-secretary/prd.md` (Story 5).
 **Affects:** Secretary card content.
