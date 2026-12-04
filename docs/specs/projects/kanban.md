@@ -299,6 +299,27 @@ a `+` per project, and the keys working across projects.
 - **Blocks:** release
 - **Blocked by:** T-1404, T-1408, T-1409, T-1410
 
+### T-1412: one avatar size
+- **Type:** feature
+- **Status:** ready
+- **Story:** B2 (v1.3)
+- **Description:** A one-session row uses the small avatar, as rows under a header do.
+- **Acceptance:** all avatars one size; a one-session row stays at most 44 px.
+- **Blocked by:** none
+
+### T-1413: worktree sessions under their main project
+- **Type:** feature
+- **Status:** ready
+- **Story:** B1 (v1.3)
+- **Description:** Main reads a session folder's `.git` file to find the main working
+  tree (gitdir, then commondir); `Instance.projectCwd` carries it, derived and never
+  saved. Grouping, order, folds, jumps, `+` and the header menus use the project
+  (`projectCwd ?? cwd`). A row in a worktree shows `⑂ <worktree folder>` in small grey.
+- **Acceptance:** a session in `<repo>/.claude/worktrees/x` or `../repo-x` sits under
+  `repo`'s header; bare repos, submodules and gone main folders stay apart; nothing is
+  read inside a folder macOS asks permission for.
+- **Blocked by:** none
+
 ## Legend
 
 - **Blocks:** This task must complete before the listed tasks can start
@@ -342,3 +363,6 @@ a `+` per project, and the keys working across projects.
 - 2026-12-05: The builder chose to open "Stopped projects" when the sidebar starts with no
   session running (QA bug 4; PRD v1.2). GPT review of the QA fixes: a late focus also gives
   way to a dialog opened since; `_` in names and two names ending alike left as they are.
+
+- 2026-12-05: PRD v1.3, the builder's calls: worktree sessions under their main project
+  (T-1413), one avatar size (T-1412).
