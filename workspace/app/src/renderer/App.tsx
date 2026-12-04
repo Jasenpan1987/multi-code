@@ -249,12 +249,20 @@ export function App() {
           if (
             next.contextUsage?.inputTokens === inst.contextUsage?.inputTokens &&
             next.contextUsage?.updatedAt === inst.contextUsage?.updatedAt &&
-            next.firstMessage === inst.firstMessage
+            next.firstMessage === inst.firstMessage &&
+            next.projectCwd === inst.projectCwd
           ) {
             // Same object back so the list doesn't re-render on every poll.
             return inst;
           }
-          return { ...inst, contextUsage: next.contextUsage, firstMessage: next.firstMessage };
+          // projectCwd too: main may match a worktree to another contact's spelling of
+          // its main folder once that contact is added.
+          return {
+            ...inst,
+            contextUsage: next.contextUsage,
+            firstMessage: next.firstMessage,
+            projectCwd: next.projectCwd,
+          };
         })
       );
     });

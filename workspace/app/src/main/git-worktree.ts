@@ -5,8 +5,9 @@
 // `.git/worktrees/`; that gitdir's `commondir` leads back to the main `.git`.
 //
 // Only those two small pointer files are read, never anything inside a folder macOS
-// asks permission for: such a worktree stays a project of its own, rather than a
-// prompt at launch for a folder nobody opened in this run.
+// asks permission for, also through a link (safeRealPath): such a worktree stays a
+// project of its own, rather than a prompt at launch for a folder nobody opened in
+// this run.
 
 import fs from "fs";
 import path from "path";
@@ -14,6 +15,40 @@ import { insidePrivacyProtected } from "./folder-list";
 
 // A gitdir pointer is one short line; anything bigger isn't one.
 const MAX_POINTER = 4096;
+// How many links a path walk follows before it takes the chain for a loop.
+const MAX_LINKS = 8;
+
+/**
+ * `target`'s real path, found one part at a time with lstat and readlink only, each
+ * part checked before it is looked up, as folder-list's followLink: so nothing is
+ * looked up inside a folder macOS asks about, also through a link or a chain of
+ * them. Null for such a path, a loop, or a part that can't be looked up. `..` in a
+ * link is resolved as text.
+ */
+export function safeRealPath(target: string, home: string): string | null {
+  let parts = path.resolve(target).split(path.sep).filter(Boolean);
+  let done: string = path.sep;
+  let links = 0;
+  while (parts.length > 0) {
+    const next = path.join(done, parts[0]);
+    if (insidePrivacyProtected(next, home)) return null;
+    let link: string | null = null;
+    try {
+      if (fs.lstatSync(next).isSymbolicLink()) link = fs.readlinkSync(next);
+    } catch {
+      return null;
+    }
+    if (link === null) {
+      done = next;
+      parts = parts.slice(1);
+      continue;
+    }
+    if (++links > MAX_LINKS) return null;
+    parts = [...path.resolve(done, link).split(path.sep).filter(Boolean), ...parts.slice(1)];
+    done = path.sep;
+  }
+  return done;
+}
 
 function readPointer(file: string): string | null {
   try {
@@ -33,19 +68,20 @@ function readPointer(file: string): string | null {
  * those are).
  */
 export function mainWorktreeOf(folder: string, home: string): string | null {
-  if (insidePrivacyProtected(folder, home)) return null;
-  const pointer = readPointer(path.join(folder, ".git"));
+  const real = safeRealPath(folder, home);
+  if (!real) return null;
+  const pointer = readPointer(path.join(real, ".git"));
   const gitdir = pointer && /^gitdir:[ \t]*(.+?)[ \t]*$/m.exec(pointer)?.[1];
   if (!gitdir) return null;
-  const linked = path.resolve(folder, gitdir);
-  if (insidePrivacyProtected(linked, home)) return null;
+  const linked = safeRealPath(path.resolve(real, gitdir), home);
+  if (!linked) return null;
   const common = readPointer(path.join(linked, "commondir"))?.trim();
   if (!common) return null;
-  const shared = path.resolve(linked, common);
+  const shared = safeRealPath(path.resolve(linked, common), home);
   // A bare repository's own folder is its git folder: there is no main folder.
-  if (path.basename(shared) !== ".git") return null;
+  if (!shared || path.basename(shared) !== ".git") return null;
   const main = path.dirname(shared);
-  if (main === folder || insidePrivacyProtected(main, home)) return null;
+  if (main === real) return null;
   try {
     return fs.statSync(path.join(main, ".git")).isDirectory() ? main : null;
   } catch {

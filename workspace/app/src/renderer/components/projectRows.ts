@@ -64,8 +64,8 @@ export function soloProjectLine(session: {
 
 /**
  * The small grey tag after the name of a row in a git worktree (PRD v1.3, B1): the
- * worktree's folder name, drawn as "⑂ name". Null outside a worktree, and when the
- * row reads (`shown`) that folder's name already.
+ * worktree's folder name, drawn as "⑂ name". Null outside a worktree; "" (the mark
+ * alone) when the row reads (`shown`) that folder's name already.
  */
 export function worktreeTag(
   session: { cwd: string; projectCwd?: string },
@@ -73,7 +73,7 @@ export function worktreeTag(
 ): string | null {
   if (!session.projectCwd) return null;
   const folder = projectName(session.cwd);
-  return folder === shown ? null : folder;
+  return folder === shown ? "" : folder;
 }
 
 /**

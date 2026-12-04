@@ -1,6 +1,5 @@
 import * as pty from "node-pty";
 import { BrowserWindow } from "electron";
-import fs from "fs";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
@@ -36,8 +35,7 @@ import {
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
-import { contactSpelling, mainWorktreeOf } from "./git-worktree";
-import { insidePrivacyProtected } from "./folder-list";
+import { contactSpelling, mainWorktreeOf, safeRealPath } from "./git-worktree";
 import { RunStateTracker, type RunState } from "./run-state";
 import { INSTANCE_ENV, SPAWN_ENV } from "./backends/instance-env";
 import { KEY_GAP_MS } from "./secretary/dialog";
@@ -896,21 +894,16 @@ export class ProcessManager {
   // git-worktree.ts). Read once per folder, and again when a session starts there.
   private worktreeMains = new Map<string, string | null>();
   // Each folder's real path, to match git's paths with the contacts' (contactSpelling).
-  // A folder macOS asks about keeps its own path: nothing is looked up inside it.
+  // One in, or leading into, a folder macOS asks about keeps its own path, as one
+  // that is gone does: nothing is looked up inside such a folder (safeRealPath).
   private realPaths = new Map<string, string>();
 
   private realOf = (folder: string): string => {
-    const known = this.realPaths.get(folder);
-    if (known !== undefined) return known;
-    let real = folder;
-    if (!insidePrivacyProtected(folder, os.homedir())) {
-      try {
-        real = fs.realpathSync(folder);
-      } catch {
-        // Gone or unreadable: compared as written.
-      }
+    let real = this.realPaths.get(folder);
+    if (real === undefined) {
+      real = safeRealPath(folder, os.homedir()) ?? folder;
+      this.realPaths.set(folder, real);
     }
-    this.realPaths.set(folder, real);
     return real;
   };
 

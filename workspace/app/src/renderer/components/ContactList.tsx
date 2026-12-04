@@ -396,14 +396,16 @@ export function ContactList({
     // In a git worktree: its folder, small and grey after the name (PRD v1.3, B1).
     // Inside the name's own line, so the ellipsis eats the tag before the name.
     const tag = worktreeTag(inst, label.text);
-    const tagEl = tag && (
+    const tagText = tag === null ? null : tag ? `⑂ ${tag}` : "⑂";
+    const tagEl = tagText && (
       <span className="row-worktree" title={`In the git worktree ${inst.cwd}`}>
-        ⑂ {tag}
+        {tagText}
       </span>
     );
     const nameClass = `contact-name${label.placeholder ? " row-default" : ""}`;
     const nameEl =
-      kind === "solo" && label.text === projectName(inst.cwd) ? (
+      // Not for a worktree: its folder isn't a project's name, and it has the tag.
+      kind === "solo" && label.text === projectName(inst.cwd) && tagText === null ? (
         <ProjectName parts={splitName(label.text)} className={nameClass} />
       ) : (
         <span className={nameClass}>
@@ -432,7 +434,7 @@ export function ContactList({
           if (!name || !isCut(name)) return;
           const row = e.currentTarget.getBoundingClientRect();
           setNameTip({
-            text: tag ? `${label.text}  ⑂ ${tag}` : label.text,
+            text: tagText ? `${label.text}  ${tagText}` : label.text,
             left: row.right,
             top: row.top + row.height / 2,
           });

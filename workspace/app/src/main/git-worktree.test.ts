@@ -1,12 +1,22 @@
 import { execFileSync } from "child_process";
 import fs from "fs";
+import * as realFsModule from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { contactSpelling, mainWorktreeOf } from "./git-worktree";
+import { contactSpelling, mainWorktreeOf, safeRealPath } from "./git-worktree";
 
 // folder-list loads the settings store, which asks Electron for userData.
 vi.mock("electron", () => ({ app: { getPath: () => os.tmpdir() } }));
+
+// The functions as they were before any spy, to call through to.
+const realFs = {
+  lstatSync: realFsModule.lstatSync,
+  statSync: realFsModule.statSync,
+  readFileSync: realFsModule.readFileSync,
+  realpathSync: realFsModule.realpathSync,
+  readlinkSync: realFsModule.readlinkSync,
+};
 
 let root: string;
 let home: string;
@@ -118,5 +128,43 @@ describe("contactSpelling", () => {
     expect(contactSpelling("/private/tmp/code/shop", ["/tmp/code/blog"], real)).toBe(
       "/private/tmp/code/shop"
     );
+  });
+});
+
+describe("never looking inside a folder macOS asks about", () => {
+  it("doesn't look through a link into one, though its target is a worktree", () => {
+    const main = path.join(home, "code", "rmain");
+    repo(main);
+    fs.mkdirSync(path.join(home, "Documents"));
+    const inside = path.join(home, "Documents", "Receipts");
+    git(main, "worktree", "add", "-q", "-b", "r", inside);
+    const link = path.join(home, "code", "receipts");
+    fs.symlinkSync(inside, link);
+    const touched: string[] = [];
+    const names = ["lstatSync", "statSync", "readFileSync", "realpathSync", "readlinkSync"] as const;
+    const spies = names.map((name) => {
+      const original = realFs[name] as (...args: unknown[]) => unknown;
+      return vi.spyOn(fs, name).mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+        touched.push(String(p));
+        return original(p, ...rest);
+      }) as never);
+    });
+    try {
+      expect(mainWorktreeOf(link, home)).toBeNull();
+      expect(safeRealPath(link, home)).toBeNull();
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+    const documents = path.join(home, "Documents");
+    expect(touched.filter((p) => p === documents || p.startsWith(documents + path.sep))).toEqual([]);
+  });
+
+  it("finds a real path through ordinary links", () => {
+    const main = path.join(home, "code", "shop");
+    repo(main);
+    const link = path.join(home, "shop-link");
+    fs.symlinkSync(main, link);
+    expect(safeRealPath(link, home)).toBe(main);
+    expect(safeRealPath(path.join(link, ".git"), home)).toBe(path.join(main, ".git"));
   });
 });

@@ -325,9 +325,9 @@ describe("worktreeTag and soloProjectLine in a worktree", () => {
     expect(worktreeTag(wt, "fix the login")).toBe("auth");
   });
 
-  it("is null outside a worktree, and when the row reads that folder's name already", () => {
+  it("is null outside a worktree, and empty (the mark alone) when the row reads that folder's name", () => {
     expect(worktreeTag({ cwd: "/w/shop" }, "shop")).toBeNull();
-    expect(worktreeTag(wt, "auth")).toBeNull();
+    expect(worktreeTag(wt, "auth")).toBe("");
   });
 
   it("gives a one-session row its main project's name", () => {
