@@ -21,6 +21,10 @@ const state: {
   // Every session readFirstMessage was asked about, in order.
   reads: string[];
   liveSessionId: string | null;
+  // The folder's latest session, as findLatestSessionId reads it.
+  latest: string | null;
+  // Every `instance-session-id` the renderer was sent, as [instance, session].
+  sessionIdSends: [string, string][];
   // What the newest spawn's attention was handed, to speak as the agent.
   attention: { onActivity: (type: string) => void; context: AttentionContext } | null;
 } = {
@@ -28,6 +32,8 @@ const state: {
   messages: new Map(),
   reads: [],
   liveSessionId: null,
+  latest: null,
+  sessionIdSends: [],
   attention: null,
 };
 
@@ -71,11 +77,21 @@ vi.mock("./store", () => ({
 vi.mock("./backends", () => ({
   getBackend: (name: string) => ({
     name,
-    spawn: (_cwd: string, _opts: unknown, session?: { kind: string; sessionId?: string }) => ({
+    spawn: (
+      _cwd: string,
+      _opts: unknown,
+      session?: { kind: string; sessionId?: string; isClaimed?: (id: string) => boolean }
+    ) => ({
       command: name,
       args: [],
       env: {},
-      sessionId: session?.kind === "own" ? session.sessionId : "ses-fresh",
+      // A "latest" start opens the folder's latest unless it is held, as OpenCode's does.
+      sessionId:
+        session?.kind === "own"
+          ? session.sessionId
+          : session?.kind === "latest" && state.latest && !session.isClaimed?.(state.latest)
+            ? state.latest
+            : "ses-fresh",
     }),
     discoverSessionId: () => ({ cancel: () => {} }),
     createHookAttention: (
@@ -88,7 +104,7 @@ vi.mock("./backends", () => ({
       return { handle: () => {}, stop: () => {} };
     },
     findLiveSessionId: () => state.liveSessionId,
-    findLatestSessionId: () => null,
+    findLatestSessionId: () => state.latest,
     readContextUsage: () => null,
     readFirstMessage: (sessionId: string) => {
       state.reads.push(sessionId);
@@ -104,7 +120,11 @@ const { ProcessManager, firstMessageLine } = await import("./process-manager");
 
 const fakeWindow = {
   isDestroyed: () => false,
-  webContents: { send: () => {} },
+  webContents: {
+    send: (channel: string, id: string, value: unknown) => {
+      if (channel === "instance-session-id") state.sessionIdSends.push([id, value as string]);
+    },
+  },
 } as unknown as Parameters<InstanceType<typeof ProcessManager>["setMainWindow"]>[0];
 
 const SHOP: SavedContact = { id: "a", cwd: "/work/shop", backend: "claude", sessionId: "s-a" };
@@ -129,6 +149,8 @@ beforeEach(() => {
   state.messages = new Map();
   state.reads = [];
   state.liveSessionId = null;
+  state.latest = null;
+  state.sessionIdSends = [];
   state.attention = null;
 });
 
@@ -159,6 +181,42 @@ describe("which contacts show a first message", () => {
     expect(firstMessageOf()).toBeUndefined();
     expect(firstMessageOf("dup")).toBeUndefined();
     expect(state.reads).toEqual([]);
+  });
+
+  it("not a legacy one (no session saved) whose folder's latest is another contact's", () => {
+    // Its start opens a fresh session, so the row says "New session"; the owner
+    // shows its own.
+    state.latest = "s-b";
+    state.messages.set("s-b", "B's first message");
+    manager({ id: "a", cwd: "/work/shop", backend: "claude" }, { ...SHOP, id: "b", sessionId: "s-b" });
+    expect(firstMessageOf("a")).toBeUndefined();
+    expect(firstMessageOf("b")).toBe("B's first message");
+    expect(pm.startInstance("a")?.sessionId).toBe("ses-fresh");
+  });
+
+  it("a legacy one shows the folder's latest until another contact takes it", () => {
+    state.latest = "s-l";
+    state.messages.set("s-l", "The latest's first message");
+    const legacy = { id: "a", cwd: "/work/shop", backend: "claude" as const };
+    manager(legacy, { ...legacy, id: "b" });
+    expect(firstMessageOf("a")).toBe("The latest's first message");
+
+    expect(pm.startInstance("b")?.sessionId).toBe("s-l");
+    expect(firstMessageOf("a")).toBeUndefined();
+    expect(firstMessageOf("b")).toBe("The latest's first message");
+  });
+
+  it("a legacy one shows none once the folder's latest is gone", () => {
+    state.latest = "s-l";
+    state.messages.set("s-l", "The latest's first message");
+    manager({ id: "a", cwd: "/work/shop", backend: "claude" });
+    expect(firstMessageOf()).toBe("The latest's first message");
+
+    // Its transcript deleted, and no other session in the folder: once the folder is
+    // looked at again (60 s), the row says "New session".
+    state.latest = null;
+    vi.advanceTimersByTime(60_000);
+    expect(firstMessageOf()).toBeUndefined();
   });
 
   it("follows a rename both ways", () => {
@@ -254,7 +312,8 @@ describe("when it is read", () => {
     vi.advanceTimersByTime(4000);
     expect(pm.infoOf("a")?.sessionId).toBe("s-b");
     expect(firstMessageOf()).toBeUndefined();
-    expect(state.reads).toEqual(["s-a", "s-b"]);
+    // Read at load, checked by the start, then the new session's.
+    expect(state.reads).toEqual(["s-a", "s-a", "s-b"]);
 
     state.messages.set("s-b", "The new session's first message");
     state.attention?.onActivity("waiting");
@@ -284,12 +343,108 @@ describe("when it is read", () => {
     expect(firstMessageOf()).toBe("First of a");
   });
 
-  it("kept by start and restart, without reading again", () => {
+  it("home's coming and going tells the renderer at once, which lists again on it", () => {
+    // Spawned on home under the id it named: its first prompt makes that session.
+    manager({ ...SHOP, backend: "opencode" });
+    pm.startInstance("a");
+    state.attention?.context.onHomeShown(true);
+    expect(state.sessionIdSends).toEqual([["a", "s-a"]]);
+    expect(firstMessageOf()).toBeUndefined();
+
+    // Sent from home: the session is shown, with its first message, well inside the
+    // 30 s a listing waits between reads.
+    state.messages.set("s-a", "Add a login endpoint");
+    state.attention?.context.onHomeShown(false);
+    expect(state.sessionIdSends).toEqual([
+      ["a", "s-a"],
+      ["a", "s-a"],
+    ]);
+    expect(firstMessageOf()).toBe("Add a login endpoint");
+
+    // `/new`: home again, and the row's first message goes with it.
+    state.attention?.context.onHomeShown(true);
+    expect(state.sessionIdSends).toHaveLength(3);
+    expect(firstMessageOf()).toBeUndefined();
+  });
+
+  it("kept by start and restart while its session still has a record", () => {
     state.messages.set("s-a", "Fix the refund flow");
     manager({ ...SHOP });
     expect(pm.startInstance("a")?.firstMessage).toBe("Fix the refund flow");
     expect(pm.restartInstance("a")?.firstMessage).toBe("Fix the refund flow");
-    expect(state.reads).toEqual(["s-a"]);
+    // One read per new record, to check the record is still there.
+    expect(state.reads).toEqual(["s-a", "s-a", "s-a"]);
+
+    // One that can't be read just then keeps what was found.
+    state.messages.set("s-a", null);
+    expect(pm.restartInstance("a")?.firstMessage).toBe("Fix the refund flow");
+  });
+
+  it("not carried by a start whose transcript was deleted: the new first prompt shows", () => {
+    state.messages.set("s-a", "Fix the refund flow");
+    manager({ ...SHOP });
+    expect(firstMessageOf()).toBe("Fix the refund flow");
+
+    // Deleted while the contact was stopped: Claude starts a blank conversation under
+    // the same id, so the row says "New session".
+    state.messages.set("s-a", "");
+    expect(pm.startInstance("a")?.firstMessage).toBeUndefined();
+    expect(firstMessageOf()).toBeUndefined();
+
+    state.messages.set("s-a", "Add a login endpoint");
+    state.attention?.onActivity("waiting");
+    expect(firstMessageOf()).toBe("Add a login endpoint");
+
+    // And a restart after a deletion, too.
+    state.messages.set("s-a", "");
+    expect(pm.restartInstance("a")?.firstMessage).toBeUndefined();
+  });
+
+  it("a start whose transcript now starts with another message shows that one", () => {
+    state.messages.set("s-a", "Fix refunds");
+    manager({ ...SHOP });
+    expect(firstMessageOf()).toBe("Fix refunds");
+
+    state.messages.set("s-a", "Add login");
+    expect(pm.startInstance("a")?.firstMessage).toBe("Add login");
+    expect(firstMessageOf()).toBe("Add login");
+  });
+
+  it("a start whose check read fails keeps the message, and the next activity reads it again", () => {
+    state.messages.set("s-a", "Fix refunds");
+    manager({ ...SHOP });
+    expect(firstMessageOf()).toBe("Fix refunds");
+
+    // The transcript starts with "Add login" now, but the check can't read it.
+    state.messages.set("s-a", null);
+    expect(pm.startInstance("a")?.firstMessage).toBe("Fix refunds");
+    state.messages.set("s-a", "Add login");
+    expect(firstMessageOf()).toBe("Fix refunds");
+    state.attention?.onActivity("waiting");
+    expect(firstMessageOf()).toBe("Add login");
+  });
+
+  it("a start whose check read fails: a listing reads again 30 s on, keeping it while it fails", () => {
+    state.messages.set("s-a", "Fix refunds");
+    manager({ ...SHOP });
+    state.messages.set("s-a", null);
+    expect(pm.startInstance("a")?.firstMessage).toBe("Fix refunds");
+
+    // 30 s after the read that found it: read, failed again, kept.
+    vi.advanceTimersByTime(30_000);
+    expect(firstMessageOf()).toBe("Fix refunds");
+    state.messages.set("s-a", "Add login");
+    vi.advanceTimersByTime(29_999);
+    expect(firstMessageOf()).toBe("Fix refunds");
+    vi.advanceTimersByTime(1);
+    expect(firstMessageOf()).toBe("Add login");
+
+    // Read and found: never read again.
+    const reads = state.reads.length;
+    vi.advanceTimersByTime(60_000);
+    state.attention?.onActivity("waiting");
+    pm.listInstances();
+    expect(state.reads).toHaveLength(reads);
   });
 });
 

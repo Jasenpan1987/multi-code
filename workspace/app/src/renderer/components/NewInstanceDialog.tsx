@@ -12,7 +12,7 @@ import { cloneUrlOf, folderNameProblem, repoNameOf } from "../../shared/gitUrl";
 import { swallowHeldKeyRepeats } from "./dropFlow";
 import { backendLabel } from "./duplicateOptions";
 import { FolderBrowser, useFolderBrowser } from "./FolderBrowser";
-import { contactsByFolder, pickAction, runningAt } from "./folderBrowsing";
+import { closesDialog, contactsByFolder, pickAction, runningAt, startThenRemember } from "./folderBrowsing";
 
 const LAST_BACKEND_KEY = "multicode.lastBackend";
 const LAST_MODE_KEY = "multicode.lastNewMode";
@@ -58,7 +58,8 @@ interface NewInstanceDialogProps {
   // The contacts, for the browser's "● running" and "N in Multi-Code" tags.
   instances: Instance[];
   onClose: () => void;
-  onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void;
+  // Resolves once the session has started; rejects when it couldn't.
+  onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void | Promise<void>;
   // Go to it: show this contact's session (the dialog has closed).
   onGoTo: (id: string) => void;
 }
@@ -71,7 +72,13 @@ export function NewInstanceDialog({
   onGoTo,
 }: NewInstanceDialogProps) {
   const [mode, setMode] = useState<Mode>("open");
-  const browser = useFolderBrowser(open, mode === "open");
+  // One submission at a time (Create, Clone, Open it), from the click until the
+  // session has started: a second click, Cancel or a mode change in between would
+  // otherwise act on what the first one was still checking. The ref is the guard,
+  // the state what the buttons show.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const browser = useFolderBrowser(open, mode === "open", busy);
   const [alias, setAlias] = useState("");
   const [backend, setBackend] = useState<BackendName>("claude");
   const [error, setError] = useState("");
@@ -108,12 +115,6 @@ export function NewInstanceDialog({
     kept?: string;
   } | null>(null);
   const [notice, setNotice] = useState("");
-  // One submission at a time (Create, Clone, Open it), from the click until the
-  // session is asked for: a second click, Cancel or a mode change in between would
-  // otherwise act on what the first one was still checking. The ref is the guard,
-  // the state what the buttons show.
-  const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -207,6 +208,26 @@ export function NewInstanceDialog({
     return window.electronAPI.onCloneProgress(setProgress);
   }, [open]);
 
+  // Esc closes the dialog wherever the focus is (closesDialog): it may be behind the
+  // dialog (Clone from Git has no field focused as it opens), even in a terminal, or
+  // on nothing (a click on the dialog's text). On the window, before anything else
+  // hears it: it is the dialog's Esc only, and a terminal behind it would send it to
+  // its session, a diff window's listener on the document would close that too.
+  const closeRef = useRef(() => {});
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const inDiffWindow = e.target instanceof Element && e.target.closest(".diff-window") !== null;
+      if (!closesDialog(e, inDiffWindow)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+    };
+    const capture = { capture: true };
+    window.addEventListener("keydown", onKeyDown, capture);
+    return () => window.removeEventListener("keydown", onKeyDown, capture);
+  }, [open]);
+
   if (!open) return null;
 
   const clearMessages = () => {
@@ -254,24 +275,36 @@ export function NewInstanceDialog({
     }
     window.localStorage.setItem(LAST_BACKEND_KEY, backend);
     window.localStorage.setItem(LAST_MODE_KEY, nextMode);
-    // A session started from the browser is a pick: the next New opens beside it.
-    if (nextMode === "open") rememberPick(folder);
     // The Enter that started it, still held, would repeat into the new session's
     // terminal, where it can answer a question.
     swallowHeldKeyRepeats(window);
-    onSubmit(folder, alias.trim() || undefined, backend);
+    // A session started from the browser is a pick: the next New opens beside it.
+    // Only once it has started: a failed start leaves the start folder as it was.
+    try {
+      await startThenRemember(
+        () => onSubmit(folder, alias.trim() || undefined, backend),
+        () => {
+          if (nextMode === "open") rememberPick(folder);
+        }
+      );
+    } catch (err) {
+      setError(`Could not start the session: ${String(err)}`);
+      return;
+    }
     reset();
   };
 
   // Go to it: the session running in the picked folder, instead of a second one.
   const goToRunning = () => {
     if (!question) return;
-    rememberPick(question.path);
+    const { path } = question;
     const id = question.contact.id;
     // As after a start: a held Enter must not go on into that session's terminal.
     swallowHeldKeyRepeats(window);
     reset();
     onGoTo(id);
+    // A pick, once it is gone to.
+    rememberPick(path);
   };
 
   const handleBrowseParent = async () => {
@@ -283,9 +316,10 @@ export function NewInstanceDialog({
   };
 
   // Open folder's Create, and Enter or a click on a row that starts (FolderBrowser).
-  // `path` is exact: a row's folder, or a typed path readQuery has trimmed. A
-  // session running there with the chosen backend is asked about first; while the
-  // question shows, a pick of the folder is Go to it. `another`: Start another.
+  // `path` is exact: a row's folder, a Browse… pick as picked, or a typed path
+  // readQuery has trimmed. A session running there with the chosen backend is asked
+  // about first; while the question shows, a pick of the folder is Go to it.
+  // `another`: Start another.
   const startOn = (path: string | null, another = false) => exclusive(async () => {
     clearMessages();
     if (!path) {
@@ -368,6 +402,7 @@ export function NewInstanceDialog({
     reset();
     onClose();
   };
+  closeRef.current = handleClose;
 
   // Only what was found at the path typed now: a check for an earlier name can't
   // turn Clone off or point Open it at the wrong folder.
@@ -385,14 +420,6 @@ export function NewInstanceDialog({
           if (e.key !== "Enter" || !e.repeat) return;
           e.preventDefault();
           e.stopPropagation();
-        }}
-        onKeyDown={(e) => {
-          // 229: a key an input method took (see boxIntent).
-          if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
-          // Its Esc only: an open diff window listens for Esc on the document.
-          e.preventDefault();
-          e.stopPropagation();
-          handleClose();
         }}
       >
         <h3 className="dialog-title">New Instance</h3>
@@ -628,10 +655,7 @@ export function NewInstanceDialog({
             <button
               className="dialog-btn primary"
               disabled={busy}
-              // Not while a typed path is still looked up (FolderBrowser's Enter waits too).
-              onClick={() => {
-                if (!browser.checking) void startOn(openTarget);
-              }}
+              onClick={() => void startOn(openTarget)}
             >
               Create
             </button>

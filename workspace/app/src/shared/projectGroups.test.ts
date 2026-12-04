@@ -12,6 +12,7 @@ import {
   moveInProject,
   moveProjectInOrder,
   newContactIndex,
+  orderAfterRemove,
   projectGroups,
   projectName,
   revealSession,
@@ -891,5 +892,51 @@ describe("newContactIndex", () => {
     expect(names(list.running)).toEqual([...RUNNING_PROJECTS, "auth-service"]);
     expect(ids(project(list.running, "auth-service").shown)).toEqual(["n1"]);
     expect(project(list.running, "auth-service").hiddenStopped).toBe(2);
+  });
+});
+
+describe("orderAfterRemove", () => {
+  it("a project's first contact: the next one takes its slot, so the project keeps its place", () => {
+    // All running, the sidebar a, b, c. Dropping a1 alone would give b, a, c.
+    const next = orderAfterRemove(["a1", "b1", "a2", "c1"], cwdOf, "a1");
+    expect(next).toEqual(["a2", "b1", "c1"]);
+    expect(orderOf(next)).toEqual(["a", "b", "c"]);
+    // Only the heir moves: the project's later contacts stay where they were.
+    expect(orderAfterRemove(["a1", "b1", "a2", "c1", "a3"], cwdOf, "a1")).toEqual([
+      "a2",
+      "b1",
+      "c1",
+      "a3",
+    ]);
+  });
+
+  it("a contact that isn't its project's first is just dropped", () => {
+    expect(orderAfterRemove(["a1", "b1", "a2", "c1", "a3"], cwdOf, "a2")).toEqual([
+      "a1",
+      "b1",
+      "c1",
+      "a3",
+    ]);
+  });
+
+  it("a project's last contact is just dropped, and its project with it", () => {
+    expect(orderAfterRemove(["a1", "b1", "a2", "c1"], cwdOf, "b1")).toEqual(["a1", "a2", "c1"]);
+    expect(orderAfterRemove(["a1"], cwdOf, "a1")).toEqual([]);
+  });
+
+  it("a contact with no project is just dropped; an unknown id gives the same array", () => {
+    const list = ["a1", "_1", "a2"];
+    expect(orderAfterRemove(list, cwdOf, "_1")).toEqual(["a1", "a2"]);
+    expect(orderAfterRemove(list, cwdOf, "a9")).toBe(list);
+  });
+
+  it("on the builder's list: removing admin-portal's first session keeps every project's place", () => {
+    const storedIds = STORED.map((r) => r.id);
+    const cwdOfRow = (id: string) => STORED.find((r) => r.id === id)?.cwd;
+    const next = orderAfterRemove(storedIds, cwdOfRow, "s4");
+    const list = group(next.map((id) => STORED.find((r) => r.id === id) as Row));
+    expect(names(list.running)).toEqual(RUNNING_PROJECTS);
+    expect(names(list.stopped)).toEqual(STOPPED_PROJECTS);
+    expect(ids(project(list.running, "admin-portal").sessions)).toEqual(["s5", "s6", "s7"]);
   });
 });

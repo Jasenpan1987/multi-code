@@ -87,12 +87,19 @@ describe("createFoldKeeper", () => {
       .mockImplementation((f) => Promise.resolve(f));
     const { s, drawn, errors } = store({ save });
     const keeper = createFoldKeeper(s);
-    await keeper.update(fold("/w/b"));
+    expect(await keeper.update(fold("/w/b"))).toBe(false);
     expect(drawn).toEqual([SAVED]);
     expect(errors).toEqual(["save"]);
     // The next change starts from what was saved, not from the refused one.
-    await keeper.update(fold("/w/c"));
+    expect(await keeper.update(fold("/w/c"))).toBe(true);
     expect(drawn.at(-1)?.folded).toEqual(["/w/a", "/w/c"]);
+  });
+
+  it("resolves to true for a change saved or with nothing to save", async () => {
+    const { s } = store();
+    const keeper = createFoldKeeper(s);
+    expect(await keeper.update(fold("/w/b"))).toBe(true);
+    expect(await keeper.update((f) => f)).toBe(true);
   });
 
   it("starts from no folds when the load fails", async () => {

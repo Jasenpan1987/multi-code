@@ -14,10 +14,13 @@ import { NoteDialog } from "./components/NoteDialog";
 import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
-import { newContactIndex, projectGroups } from "../shared/projectGroups";
+import { newContactIndex, orderAfterRemove, projectGroups } from "../shared/projectGroups";
 import {
   foldForSelect,
+  jumpFrom,
   jumpUnlessOvertaken,
+  leavesAtJumpStart,
+  type PendingJump,
   type SelectionSeq,
   type SelectSource,
 } from "./components/sessionJump";
@@ -54,7 +57,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { VersionBadge } from "./components/VersionBadge";
 import { useNotifications } from "./hooks/useNotifications";
 import { useFileDrop } from "./hooks/useFileDrop";
-import { useSidebarFold } from "./hooks/useSidebarFold";
+import { useSidebarFold, type FoldChange } from "./hooks/useSidebarFold";
 import { ThemeContext } from "./hooks/useTheme";
 import { playMessageSound, playCoughSound, stopMessageSound } from "./audio/sounds";
 import {
@@ -70,6 +73,11 @@ import type {
 } from "../shared/types";
 
 const DEFAULT_EXPANDED_SECTION = "git";
+
+// A drag whose new order contacts.json refused (handleMove, handleMoveProject).
+const MOVE_FAILED = "Could not save the new order. It is still as it was.";
+// A fold change main could not save (changeFold).
+const FOLDS_FAILED = "Could not save the sidebar's folds. They are as they were.";
 
 // A new contact (+ New, Duplicate, Fork) put where main stores it: the top of its
 // project, or the top of the list for a folder with none. `instances` is the stored
@@ -98,6 +106,17 @@ export function App() {
   // rather than in the sidebar, because sessions get selected from here too (the
   // bars, New's Go to it, a new session) and those open what folds them away.
   const { fold, updateFold } = useSidebarFold();
+  // Every fold change goes through here: the sidebar's clicks and menus, a jump's
+  // reveal, a new session's. A save main refuses leaves the folds as they were
+  // (useSidebarFold), and the builder is told, once for each change.
+  const changeFold = useCallback(
+    async (change: FoldChange) => {
+      const saved = await updateFold(change);
+      if (!saved) window.alert(FOLDS_FAILED);
+      return saved;
+    },
+    [updateFold]
+  );
   const [expandedByInstance, setExpandedByInstance] = useState<
     Map<string, string>
   >(new Map());
@@ -507,33 +526,52 @@ export function App() {
     (id: string) => {
       selectionSeq.next();
       setSelectedId(id);
+      // At once, for a jump counting from it before React draws it (jumpFrom).
+      selectedIdRef.current = id;
       stopMessageSound(id);
       markRead(id);
     },
     [markRead]
   );
 
+  // Where the unread keys and the "N notes" line count from: a jump's target while
+  // it is still saving, so quick presses go on down the list (sessionJump).
+  const pendingJumpRef = useRef<PendingJump | null>(null);
+  const jumpOrigin = useCallback(
+    () =>
+      jumpFrom(pendingJumpRef.current, selectionSeq.current(), selectedIdRef.current, (id) =>
+        instancesRef.current.some((i) => i.id === id)
+      ),
+    [selectionSeq]
+  );
+
   // Show a session selected by anything but a click on its row: a bar's title, New's
   // Go to it, the unread keys and digits, the "N notes" line. What folds it away in
   // the sidebar opens first, for the sources that need it (sessionJump), so its row
   // is drawn when it is shown. These leave focus where it was, which may be the
-  // hidden terminal of the session being left, so the shown one takes it once React
-  // has drawn it.
+  // terminal of the session being left: it loses the focus as the jump starts, and
+  // the shown one takes it once React has drawn it, unless a dialog is open by then.
   const openSession = useCallback(
     async (id: string, source: SelectSource) => {
       // A selection made while the folds were saving wins: this one then neither
       // selects nor takes the focus.
-      await jumpUnlessOvertaken(
-        selectionSeq,
-        () => updateFold((f) => foldForSelect(f, instancesRef.current, id, source)),
-        () => {
-          handleSelect(id);
+      await jumpUnlessOvertaken(selectionSeq, id, source, {
+        pending: pendingJumpRef,
+        leave: () => {
+          const focused = document.activeElement;
+          if (focused instanceof HTMLElement && leavesAtJumpStart(focused)) focused.blur();
+        },
+        changeFold,
+        items: () => instancesRef.current,
+        select: () => handleSelect(id),
+        dialogOpen: () => document.querySelector(".dialog-overlay") !== null,
+        focus: () => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
           requestAnimationFrame(() => getTerminal(id)?.focus());
-        }
-      );
+        },
+      });
     },
-    [handleSelect, updateFold, selectionSeq]
+    [handleSelect, changeFold, selectionSeq]
   );
 
   // A new contact the builder will see: its project opens if folded (sessionJump,
@@ -541,9 +579,9 @@ export function App() {
   const revealNew = useCallback(
     (added: Instance) => {
       const items = [...instancesRef.current.filter((i) => i.id !== added.id), added];
-      void updateFold((f) => foldForSelect(f, items, added.id, "new"));
+      void changeFold((f) => foldForSelect(f, items, added.id, "new"));
     },
-    [updateFold]
+    [changeFold]
   );
 
   // The bar's "Got it", or a Finished brief played to the end on it (secretary-bar
@@ -587,12 +625,16 @@ export function App() {
 
   // Drag-to-reorder. Only the intent is sent; the main process owns the order (it is
   // the contacts.json layout) and applies the move to what it has stored. Rendering
-  // what comes back rather than updating optimistically keeps the two in step.
+  // what comes back rather than updating optimistically keeps the two in step. A
+  // move contacts.json refuses leaves main's order as it was, so the list stays too,
+  // and the builder is told.
   const handleMove = useCallback(
     async (dragId: string, targetId: string, placeBefore: boolean) => {
-      setInstances(
-        await window.electronAPI.moveContact(dragId, targetId, placeBefore)
-      );
+      try {
+        setInstances(await window.electronAPI.moveContact(dragId, targetId, placeBefore));
+      } catch {
+        window.alert(MOVE_FAILED);
+      }
     },
     []
   );
@@ -600,7 +642,11 @@ export function App() {
   // One project drag (epic projects), sent and drawn the same way.
   const handleMoveProject = useCallback(
     async (dragCwd: string, targetCwd: string, placeBefore: boolean) => {
-      setInstances(await window.electronAPI.moveProject(dragCwd, targetCwd, placeBefore));
+      try {
+        setInstances(await window.electronAPI.moveProject(dragCwd, targetCwd, placeBefore));
+      } catch {
+        window.alert(MOVE_FAILED);
+      }
     },
     []
   );
@@ -691,10 +737,17 @@ export function App() {
   const handleRename = useCallback(async (id: string, name: string) => {
     const renamed = await window.electronAPI.setAlias(id, name);
     if (!renamed) return;
+    // The first message too: main drops it on a rename and reads it again when the
+    // name goes back to the folder's, so a cleared name shows it at once.
     setInstances((prev) =>
       prev.map((inst) =>
         inst.id === id
-          ? { ...inst, alias: renamed.alias, name: renamed.name }
+          ? {
+              ...inst,
+              alias: renamed.alias,
+              name: renamed.name,
+              firstMessage: renamed.firstMessage,
+            }
           : inst
       )
     );
@@ -746,7 +799,12 @@ export function App() {
       stopMessageSound(id);
       markRead(id);
       window.electronAPI.removeInstance(id);
-      setInstances((prev) => prev.filter((inst) => inst.id !== id));
+      // Its project keeps its place, in the order main now stores (orderAfterRemove).
+      setInstances((prev) => {
+        const byId = new Map(prev.map((inst) => [inst.id, inst]));
+        const order = orderAfterRemove(prev.map((inst) => inst.id), (key) => byId.get(key)?.cwd, id);
+        return order.flatMap((key) => byId.get(key) ?? []);
+      });
       setExpandedByInstance((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Map(prev);
@@ -1085,7 +1143,8 @@ export function App() {
         <ContactList
           instances={instances}
           grouped={grouped}
-          updateFold={updateFold}
+          updateFold={changeFold}
+          jumpFrom={jumpOrigin}
           selectedId={selectedId}
           unreadCounts={unreadCounts}
           onSelect={handleSelect}

@@ -2,23 +2,30 @@ import { describe, expect, it } from "vitest";
 import type { FolderEntry, FolderListing, Instance } from "../../shared/types";
 import {
   boxIntent,
+  browserTarget,
+  closesDialog,
   browserView,
   canGoIn,
   completePath,
   contactTag,
   contactsByFolder,
   crumbsOf,
+  highlightIndex,
   isProject,
   joinPath,
   moveHighlight,
   nameSegments,
   parentFolder,
   pickAction,
+  pinHighlight,
+  pointerActs,
+  questionKeyOf,
+  questionMountFocus,
   questionTab,
   rowAction,
   runningAt,
+  startThenRemember,
   typedFolder,
-  unlistedTypedFolder,
   type BoxKey,
 } from "./folderBrowsing";
 import { readQuery } from "./folderFilter";
@@ -172,6 +179,25 @@ describe("browserView", () => {
     expect(names(v)).toEqual(["acme-corp-admin-reports", "cost-reports"]);
   });
 
+  it("highlights nothing for a typed path whose last part names no row, so Enter never starts a near miss", () => {
+    const entries = [entry("payments-api", 1), entry("api", 2)];
+    // Pasted: /work/pay is not /work/payments-api.
+    const partial = viewOf(`${WORK}/pay`, WORK, entries);
+    expect(names(partial)).toEqual(["payments-api"]);
+    expect(partial.firstHighlight).toBe(-1);
+    expect(typedFolder(readQuery(`${WORK}/pay`, WORK, HOME))).toBe(`${WORK}/pay`);
+    // ↓ still picks a match.
+    expect(moveHighlight(partial.firstHighlight, partial.rows.length, 1)).toBe(0);
+    // A path read from the current folder too.
+    expect(viewOf("work/pay", `${HOME}/code`, entries).firstHighlight).toBe(-1);
+    // The folder itself when there is one, however the ranking places it.
+    const exact = viewOf(`${WORK}/pay`, WORK, [...entries, entry("pay", 30)]);
+    expect(names(exact)).toEqual(["payments-api", "pay"]);
+    expect(exact.firstHighlight).toBe(1);
+    // A filter keeps the first match.
+    expect(viewOf("pay", WORK, entries).firstHighlight).toBe(0);
+  });
+
   it("highlights the folder named exactly as typed, wherever it ranks", () => {
     // Both rank as a word start; the newer one comes first.
     const entries = [entry("api", 20), entry("api-gateway", 1)];
@@ -198,38 +224,97 @@ describe("browserView", () => {
   });
 });
 
-describe("a typed path the list leaves out", () => {
+describe("what Create acts on", () => {
   // node_modules is never listed; its backup is.
   const entries = [entry("node_modules-backup", 1), entry("app", 2)];
   const at = (query: string) => {
     const read = readQuery(query, WORK, HOME);
-    return { read, listing: listing(entries, read.folder, "~/code/work") };
+    return { read, view: browserView(listing(entries, read.folder, "~/code/work"), read) };
   };
 
-  it("asks about a typed folder with no row of its name", () => {
-    const { read, listing: l } = at(`${WORK}/node_modules`);
-    expect(unlistedTypedFolder(l, read)).toBe(`${WORK}/node_modules`);
-    // In folder-list's words, until the answer: the backup, as the first match.
-    expect(browserView(l, read).firstHighlight).toBe(0);
-    // A folder: no row, so Create and Enter act on the typed path.
-    const view = browserView(l, read, true);
+  it("is the typed path for a folder the list leaves out, not the match beside it", () => {
+    const { read, view } = at(`${WORK}/node_modules`);
     expect(view.rows.map((r) => r.name)).toEqual(["node_modules-backup"]);
     expect(view.firstHighlight).toBe(-1);
-    expect(typedFolder(read)).toBe(`${WORK}/node_modules`);
+    expect(browserTarget(view.rows[view.firstHighlight], null, `${WORK}/node_modules`, read)).toBe(
+      `${WORK}/node_modules`
+    );
   });
 
-  it("asks nothing when a row has the name, or for a filter, or with nothing after /", () => {
-    let { read, listing: l } = at(`${WORK}/APP`);
-    expect(unlistedTypedFolder(l, read)).toBeNull();
-    ({ read, listing: l } = at("node_modules"));
-    expect(read.isPath).toBe(false);
-    expect(unlistedTypedFolder(l, read)).toBeNull();
-    // Only a typed path names a folder.
-    expect(browserView(l, read, true).firstHighlight).toBe(0);
-    ({ read, listing: l } = at(`${WORK}/`));
-    expect(unlistedTypedFolder(l, read)).toBeNull();
-    const missing = { kind: "missing", path: WORK, display: "~/code/work" } as const;
-    expect(unlistedTypedFolder(missing, readQuery(`${WORK}/x`, WORK, HOME))).toBeNull();
+  it("is the highlighted row, else nothing for a filter", () => {
+    let { read, view } = at(`${WORK}/APP`);
+    expect(browserTarget(view.rows[view.firstHighlight], null, `${WORK}/APP`, read)).toBe(`${WORK}/app`);
+    ({ read, view } = at("zzz"));
+    expect(browserTarget(view.rows[view.firstHighlight], null, "zzz", read)).toBeNull();
+    expect(browserTarget(undefined, null, "", null)).toBeNull();
+  });
+
+  it("is a Browse… pick as picked, row or no row, until the box is edited", () => {
+    // Hidden, so no row, and ending in a space, which reading the box trims.
+    const pick = `${WORK}/.drafts `;
+    const { read, view } = at(pick);
+    expect(read.filter).toBe(".drafts");
+    expect(view.firstHighlight).toBe(-1);
+    expect(browserTarget(undefined, pick, pick, read)).toBe(pick);
+    // Edited: the box's text again.
+    const edited = `${WORK}/.drafts`;
+    expect(browserTarget(undefined, pick, edited, readQuery(edited, WORK, HOME))).toBe(edited);
+    // A row the builder moved to wins.
+    const moved = browserView(listing(entries, WORK, "~/code/work"), readQuery("", WORK, HOME)).rows[1];
+    expect(browserTarget(moved, pick, pick, read)).toBe(moved.path);
+  });
+});
+
+describe("a start being checked", () => {
+  it("keeps the folder highlighted as it was asked for when a fresh listing comes in", () => {
+    const before = [entry("api", 1), entry("web", 5)];
+    const asked = browserView(listing(before), readQuery("", WORK, HOME));
+    // The view's first highlight: the newest folder.
+    const row = asked.rows[highlightIndex(asked, null)];
+    expect(row.name).toBe("api");
+    const pinned = pinHighlight(null, row);
+    // Read again meanwhile: a newer folder, which would be the first highlight now.
+    const fresh = browserView(listing([entry("new-one", 0), ...before]), readQuery("", WORK, HOME));
+    expect(fresh.rows[highlightIndex(fresh, null)].name).toBe("new-one");
+    expect(fresh.rows[highlightIndex(fresh, pinned)].name).toBe("api");
+    // A folder the builder moved to stays as it is.
+    expect(pinHighlight(`${WORK}/web`, row)).toBe(`${WORK}/web`);
+  });
+
+  it("keeps nothing highlighted for a typed path, even when its folder appears meanwhile", () => {
+    const read = readQuery(`${WORK}/pay`, WORK, HOME);
+    const asked = browserView(listing([entry("payments-api", 1)]), read);
+    expect(highlightIndex(asked, null)).toBe(-1);
+    const pinned = pinHighlight(null, undefined);
+    const fresh = browserView(listing([entry("payments-api", 1), entry("pay", 0)]), read);
+    expect(fresh.rows[highlightIndex(fresh, null)].name).toBe("pay");
+    expect(highlightIndex(fresh, pinned)).toBe(-1);
+    expect(browserTarget(fresh.rows[highlightIndex(fresh, pinned)], null, `${WORK}/pay`, read)).toBe(`${WORK}/pay`);
+    expect(highlightIndex(null, pinned)).toBe(-1);
+  });
+
+  it("saves the pick only once the session has started", async () => {
+    const saved: string[] = [];
+    await startThenRemember(
+      () => Promise.resolve(),
+      () => saved.push("picked")
+    );
+    expect(saved).toEqual(["picked"]);
+    await expect(
+      startThenRemember(
+        () => Promise.reject(new Error("spawn failed")),
+        () => saved.push("not this")
+      )
+    ).rejects.toThrow("spawn failed");
+    await expect(
+      startThenRemember(
+        () => {
+          throw new Error("refused");
+        },
+        () => saved.push("nor this")
+      )
+    ).rejects.toThrow("refused");
+    expect(saved).toEqual(["picked"]);
   });
 });
 
@@ -418,8 +503,9 @@ describe("boxIntent", () => {
     expect(boxIntent(key("ArrowRight"), mid, true, true)).toBeNull();
     expect(boxIntent(key("ArrowRight"), typed, false, true)).toBeNull();
     expect(boxIntent(key("Tab"), typed, true, true)).toBe("in");
-    // Kept in the box, doing nothing.
-    expect(boxIntent(key("Tab"), typed, false, true)).toBe("none");
+    // Nothing to go into: the focus moves on (Browse…, Alias), as Shift+Tab's does.
+    expect(boxIntent(key("Tab"), typed, false, true)).toBeNull();
+    expect(boxIntent(key("Tab"), empty, false, true)).toBeNull();
     expect(boxIntent(key("Tab", { shiftKey: true }), typed, true, true)).toBeNull();
   });
 
@@ -455,11 +541,86 @@ describe("boxIntent", () => {
     expect(boxIntent(key("Tab", { isComposing: true }), typed, true, true, true)).toBeNull();
   });
 
+  it("keys the question by what it asks, so Go to it takes the focus once as it appears", () => {
+    const asked = { path: `${WORK}/roles`, backendLabel: "Claude Code", name: "roles fix" };
+    // A new object on each render: the same question.
+    expect(questionKeyOf({ ...asked })).toBe(questionKeyOf(asked));
+    expect(questionKeyOf({ ...asked, path: `${WORK}/users` })).not.toBe(questionKeyOf(asked));
+    expect(questionKeyOf({ ...asked, backendLabel: "OpenCode" })).not.toBe(questionKeyOf(asked));
+    expect(questionKeyOf(null)).toBeNull();
+  });
+
+  it("gives Go to it the focus as the question appears, and whichever button held it when drawn anew", () => {
+    const a = questionKeyOf({ path: `${WORK}/roles`, backendLabel: "Claude Code", name: "roles fix" });
+    const b = questionKeyOf({ path: `${WORK}/users`, backendLabel: "Claude Code", name: "users" });
+    const none = { key: null, held: null };
+    // The question appears: Go to it takes the focus, Start another doesn't,
+    // whichever mounts first.
+    const goToFirst = questionMountFocus(none, a, "go-to");
+    expect(goToFirst).toEqual({ focus: true, next: { key: a, held: "go-to" } });
+    expect(questionMountFocus(goToFirst.next, a, "another").focus).toBe(false);
+    const anotherFirst = questionMountFocus(none, a, "another");
+    expect(anotherFirst).toEqual({ focus: false, next: { key: a, held: "go-to" } });
+    expect(questionMountFocus(anotherFirst.next, a, "go-to").focus).toBe(true);
+    // The listing comes in and the question moves under its row: drawn anew, the
+    // button that held the focus takes it back.
+    expect(questionMountFocus({ key: a, held: "go-to" }, a, "go-to").focus).toBe(true);
+    expect(questionMountFocus({ key: a, held: "another" }, a, "another").focus).toBe(true);
+    expect(questionMountFocus({ key: a, held: "another" }, a, "go-to").focus).toBe(false);
+    // The builder had moved the focus elsewhere (the box): drawn anew, neither takes it.
+    expect(questionMountFocus({ key: a, held: null }, a, "go-to").focus).toBe(false);
+    expect(questionMountFocus({ key: a, held: null }, a, "another").focus).toBe(false);
+    // Another question gives Go to it the focus again.
+    expect(questionMountFocus({ key: a, held: null }, b, "go-to")).toEqual({
+      focus: true,
+      next: { key: b, held: "go-to" },
+    });
+    expect(questionMountFocus(goToFirst.next, null, "go-to")).toEqual({ focus: false, next: goToFirst.next });
+  });
+
+  it("lets the pointer act only with no start checked: a move only when real and with no question", () => {
+    expect(pointerActs("move", { moved: true, starting: false, asking: false })).toBe(true);
+    // The list scrolled under a still pointer.
+    expect(pointerActs("move", { moved: false, starting: false, asking: false })).toBe(false);
+    expect(pointerActs("move", { moved: true, starting: false, asking: true })).toBe(false);
+    expect(pointerActs("click", { starting: false, asking: false })).toBe(true);
+    // A click while the question shows still acts (another row, or Go to it again).
+    expect(pointerActs("click", { starting: false, asking: true })).toBe(true);
+    // A start already asked for stays with its folder: neither a move nor a click.
+    expect(pointerActs("move", { moved: true, starting: true, asking: false })).toBe(false);
+    expect(pointerActs("click", { starting: true, asking: false })).toBe(false);
+  });
+
+  it("does nothing with the browser's keys while a start is checked; Tab moves on, typing edits", () => {
+    for (const k of ["ArrowDown", "ArrowUp", "Enter"]) {
+      expect(boxIntent(key(k), typed, true, true, false, true)).toBe("none");
+    }
+    expect(boxIntent(key("ArrowRight"), typed, true, true, false, true)).toBe("none");
+    expect(boxIntent(key("ArrowLeft"), empty, false, true, false, true)).toBe("none");
+    expect(boxIntent(key("Tab"), typed, true, true, false, true)).toBeNull();
+    expect(boxIntent(key("Tab"), typed, true, true, true, true)).toBeNull();
+    // The box's own editing.
+    expect(boxIntent(key("Backspace"), typed, false, true, false, true)).toBeNull();
+    expect(boxIntent(key("a"), typed, false, true, false, true)).toBeNull();
+    // Not starting: as ever.
+    expect(boxIntent(key("ArrowDown"), typed, true, true, false, false)).toBe("next");
+  });
+
   it("goes round Go to it, Start another and the box", () => {
     expect(questionTab("go-to", false)).toBe("another");
     expect(questionTab("another", false)).toBe("box");
     expect(questionTab("another", true)).toBe("go-to");
     expect(questionTab("go-to", true)).toBe("box");
+  });
+
+  it("closes the dialog with Esc wherever the focus is, but not an Esc an input method or a diff window takes", () => {
+    expect(closesDialog(key("Escape"), false)).toBe(true);
+    expect(closesDialog(key("Escape", { repeat: true }), false)).toBe(true);
+    expect(closesDialog(key("Escape", { isComposing: true }), false)).toBe(false);
+    expect(closesDialog(key("Escape", { keyCode: 229 }), false)).toBe(false);
+    // The diff window above the dialog closes with its own Esc.
+    expect(closesDialog(key("Escape"), true)).toBe(false);
+    expect(closesDialog(key("Enter"), false)).toBe(false);
   });
 
   it("leaves shortcuts with Cmd, Ctrl or Option alone", () => {

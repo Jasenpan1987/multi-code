@@ -331,3 +331,6 @@ a `+` per project, and the keys working across projects.
   menus stay inside the window). All of M1 and M2 is merged into `projects`. Stopped for the
   day at the builder's request. Next: T-1411 (QA in a dev build), then a review-loop over the
   whole epic, then the builder's check and the release.
+- 2026-12-05: Audit: a folder is dated by its own time (checked on the builder's real folders);
+  PRD v1.1. Review loop over the whole epic (GPT, four areas, six rounds, about 42 fixes; the
+  rest is in `.omt/projects-decisions.md`). T-1411 QA running.

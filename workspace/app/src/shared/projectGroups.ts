@@ -38,6 +38,10 @@
 //     Where a new contact goes in the stored order: the top of its project, or the
 //     top of the list for a folder that has no project yet.
 //
+//   orderAfterRemove(ids, cwdOf, removedId): string[]
+//     The stored order without removedId, its project keeping its place: a project's
+//     first contact removed, the project's next one takes its slot.
+//
 //   projectName(cwd): string     The folder's last part, the header's name.
 //   EMPTY_FOLD                   The fold state before the builder folds anything.
 
@@ -360,4 +364,36 @@ export function newContactIndex(
 ): number {
   const at = ids.findIndex((id) => cwdOf(id) === cwd);
   return at === -1 ? 0 : at;
+}
+
+/**
+ * The stored order with `removedId` gone, and its project still in its place.
+ *
+ * A project's place is its first contact's, so dropping that contact alone would move
+ * the project to where its next one sits: with stored [A1, B1, A2, C1], removing A1
+ * would give [B1, A2, C1], and A would drop below B. Here the project's next contact
+ * moves into the removed slot instead, [A2, B1, C1], and every other id keeps its
+ * order. A contact that isn't its project's first, or is its project's last, is just
+ * dropped.
+ *
+ * Returns the input array unchanged for an id that isn't in it.
+ */
+export function orderAfterRemove(
+  ids: string[],
+  cwdOf: (id: string) => string | undefined,
+  removedId: string
+): string[] {
+  const at = ids.indexOf(removedId);
+  if (at === -1) return ids;
+  const cwd = cwdOf(removedId);
+  const first = cwd !== undefined && ids.findIndex((id) => cwdOf(id) === cwd) === at;
+  const heir = first ? ids.findIndex((id, i) => i > at && cwdOf(id) === cwd) : -1;
+  const next = [...ids];
+  if (heir === -1) {
+    next.splice(at, 1);
+  } else {
+    next[at] = ids[heir];
+    next.splice(heir, 1);
+  }
+  return next;
 }

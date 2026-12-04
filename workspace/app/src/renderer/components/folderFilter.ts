@@ -39,8 +39,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // the typed text: on a whole string toLowerCase looks at neighbours, and the "Σ"
 // ending "ΟΣ" becomes "ς" while a typed "Σ" becomes "σ". Every index stays in place,
 // so marks found in the folded name point at the same letters of the real one; a
-// letter that would grow ("İ" becomes two code units) is left as it is.
+// letter that would grow ("İ" becomes two code units) is left as it is. The final
+// sigma "ς" is a "σ" too, so a typed "Σ" finds "δοκιμές".
 function fold(text: string): string {
+  return lowerEach(text).replaceAll("ς", "σ");
+}
+
+function lowerEach(text: string): string {
   // Σ is the only letter toLowerCase folds by its neighbours, and none folds
   // shorter (checked over every code point, 2026-12-02). So without a Σ, and when
   // no letter grew, the whole string folds as its letters do, at a fraction of the

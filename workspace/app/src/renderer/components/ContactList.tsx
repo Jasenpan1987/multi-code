@@ -112,7 +112,7 @@ interface ContactListProps {
   grouped: GroupedList<Instance>;
   // Changes the folds; main keeps them (useSidebarFold, held by App). Only ever
   // called for the builder's own clicks: an alert never folds or unfolds anything.
-  updateFold: (change: FoldChange) => Promise<void>;
+  updateFold: (change: FoldChange) => Promise<boolean>;
   selectedId: string | null;
   // Unread alerts per contact; absent means none.
   unreadCounts: ReadonlyMap<string, number>;
@@ -121,6 +121,9 @@ interface ContactListProps {
   // A session selected by a key or the "N notes" line: App opens what folds it
   // away, shows it and gives its terminal the focus (sessionJump).
   onOpenSession: (id: string, source: SelectSource) => void;
+  // The session the unread keys and the "N notes" line count from: a jump's target
+  // while it is still saving, else the one shown (sessionJump's jumpFrom).
+  jumpFrom: () => string | null;
   onNew: () => void;
   onStart: (id: string) => void;
   onRestart: (id: string) => void;
@@ -153,6 +156,7 @@ export function ContactList({
   unreadCounts,
   onSelect,
   onOpenSession,
+  jumpFrom,
   onNew,
   onStart,
   onRestart,
@@ -202,8 +206,8 @@ export function ContactList({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const hotkeyIds = hotkeyTargets(grouped.visibleRows.map((id) => ({ id })));
   // For the key listener, subscribed once.
-  const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, selectedId, onOpenSession });
-  hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, selectedId, onOpenSession };
+  const hotkeyRef = useRef({ hotkeyIds, listOrder, unreadCounts, jumpFrom, onOpenSession });
+  hotkeyRef.current = { hotkeyIds, listOrder, unreadCounts, jumpFrom, onOpenSession };
 
   // Before the folded return: the keys still switch with the list folded away.
   useEffect(
@@ -211,11 +215,11 @@ export function ContactList({
       listenForContactHotkeys(window, {
         targets: () => hotkeyRef.current.hotkeyIds,
         unreadTarget: (step) => {
-          const { listOrder: order, unreadCounts: unread, selectedId: current } =
-            hotkeyRef.current;
+          const { listOrder: order, unreadCounts: unread, jumpFrom: from } = hotkeyRef.current;
           // Every session in list order, folded ones too: App opens what folds the
-          // target away.
-          return nextUnread(order, unread, current, step);
+          // target away. A second press while the first jump saves goes on from its
+          // target.
+          return nextUnread(order, unread, from(), step);
         },
         // A click on a row takes focus out of the terminal, a key doesn't: the
         // hidden terminal of the contact being left would get what is typed next.
@@ -323,7 +327,7 @@ export function ContactList({
   // as for the unread keys. An Enter held on the line would repeat into it, so its
   // repeats are swallowed.
   const openNextNoted = () => {
-    const id = nextNoted(listOrder, noted, selectedId);
+    const id = nextNoted(listOrder, noted, jumpFrom());
     if (!id) return;
     swallowHeldKeyRepeats(window);
     onOpenSession(id, "notes");
@@ -677,7 +681,14 @@ export function ContactList({
   };
 
   return (
-    <aside className="sidebar">
+    <aside
+      className="sidebar"
+      // Over a place the drag can't land (another section, another project, a
+      // header or a gap), the line goes: no place took this dragover (overDrop).
+      onDragOver={(e) => {
+        if (drag && !e.defaultPrevented) setDrop(null);
+      }}
+    >
       <button
         type="button"
         className="fold-tab"

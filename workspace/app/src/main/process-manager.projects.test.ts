@@ -266,6 +266,36 @@ describe("moveInstance", () => {
   });
 });
 
+describe("removeInstance", () => {
+  it("a project's first contact: its next one takes the slot, so the project keeps its place", () => {
+    const pm = loaded();
+    // Dropping s1 alone would put shop below api: [a1, s2, d1, a2].
+    pm.removeInstance("s1");
+    expect(listed(pm)).toEqual(["s2", "a1", "d1", "a2"]);
+    expect(savedIds()).toEqual(["s2", "a1", "d1", "a2"]);
+    expect(state.saves).toBe(1);
+    expect(state.broadcasts).toBe(1);
+
+    // And after a restart.
+    const again = new ProcessManager();
+    again.loadSavedContacts();
+    expect(listed(again)).toEqual(["s2", "a1", "d1", "a2"]);
+
+    // api's first: docs stays below it.
+    pm.removeInstance("a1");
+    expect(savedIds()).toEqual(["s2", "a2", "d1"]);
+  });
+
+  it("a later contact, or a project's last, is just dropped", () => {
+    const pm = loaded();
+    pm.removeInstance("s2");
+    expect(savedIds()).toEqual(["s1", "a1", "d1", "a2"]);
+    pm.removeInstance("d1");
+    expect(listed(pm)).toEqual(["s1", "a1", "a2"]);
+    expect(savedIds()).toEqual(["s1", "a1", "a2"]);
+  });
+});
+
 describe("where a new contact goes", () => {
   it("createInstance in a folder with no project yet goes to the top of the list", () => {
     const pm = loaded();

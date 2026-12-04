@@ -140,6 +140,17 @@ describe("filterFolders", () => {
     expect(filterFolders([folder("ΟΣ-tools")], "Σ").items[0].marks).toEqual([[1, 2]]);
   });
 
+  it("finds a final ς with a typed Σ or σ, and a σ with a typed ς", () => {
+    for (const filter of ["Σ", "σ", "ς", "ΜΈΣ", "μές"]) {
+      const result = filterFolders([folder("δοκιμές"), folder("other")], filter);
+      expect(names(result.items)).toEqual(["δοκιμές"]);
+      expect(result.lettersInOrder).toBe(false);
+    }
+    // One code unit each, so the mark is on the ς itself.
+    expect(marked("δοκιμές", filterFolders([folder("δοκιμές")], "Σ").items[0].marks)).toBe("ς");
+    expect(names(filterFolders([folder("σύνολο")], "ς").items)).toEqual(["σύνολο"]);
+  });
+
   it("keeps marks on the real letters when one would grow in lower case", () => {
     // "İ" lower-cases to two code units; folded alone it is left as it is.
     const result = filterFolders([folder("İstanbul-notes")], "notes");

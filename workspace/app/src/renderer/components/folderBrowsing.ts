@@ -95,16 +95,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * The first highlight is the row Enter and Create act on: a folder named exactly as
  * typed, so a pasted or browsed path means that folder however the ranking places
  * it; "Use this folder" for a typed path that ends in "/", which names the folder;
- * no row for a typed path that names a folder the list leaves out (`typedIsFolder`,
- * see unlistedTypedFolder), or that matches only by letters in order, so Create acts
- * on the typed path itself, starting there or refusing a mistyped one instead of
- * starting in a near miss; else the first folder.
+ * no row for a typed path whose last part names no row (a hidden folder, or one
+ * that isn't there), so Create acts on the typed path itself, starting there or
+ * refusing a mistyped one instead of starting in a near miss (`/work/pay` is not
+ * `/work/payments-api`; ↓ picks a match); else, for a filter, the first folder.
  */
-export function browserView(
-  listing: FolderListing,
-  read: BoxReading,
-  typedIsFolder = false
-): BrowserView {
+export function browserView(listing: FolderListing, read: BoxReading): BrowserView {
   if (listing.kind === "missing") {
     return { rows: [], heading: null, note: { kind: "missing", display: listing.display }, firstHighlight: -1 };
   }
@@ -141,8 +137,7 @@ export function browserView(
   if (typed && items.length === 0) note = { kind: "no-match", display: listing.display, filter: typed };
   else if (!typed && items.length === 0) note = { kind: "no-folders" };
 
-  const unlisted = read.isPath && typedIsFolder;
-  return { rows, heading, note, firstHighlight: firstHighlight(rows, typed, read.isPath, lettersInOrder, unlisted) };
+  return { rows, heading, note, firstHighlight: firstHighlight(rows, typed, read.isPath) };
 }
 
 // The row named `typed`: as typed, else in any case.
@@ -153,37 +148,48 @@ function namedRow<T extends { name: string }>(rows: T[], typed: string): number 
   return rows.findIndex((r) => r.name.toLowerCase() === lower);
 }
 
-function firstHighlight(
-  rows: BrowserRow[],
-  typed: string,
-  isPath: boolean,
-  lettersInOrder: boolean,
-  unlisted: boolean
-): number {
+function firstHighlight(rows: BrowserRow[], typed: string, isPath: boolean): number {
   if (rows.length === 0) return -1;
   if (typed) {
     const at = namedRow(rows, typed);
     if (at >= 0) return at;
-    if (isPath && (lettersInOrder || unlisted)) return -1;
-    return 0;
+    return isPath ? -1 : 0;
   }
   // Nothing typed after the folder: rows[0] is "Use this folder".
   if (isPath || rows.length === 1) return 0;
   return 1;
 }
 
+// The row highlighted: the one of the folder `key` names (null: the view's first
+// highlight); -1 for none, and before the listing is in.
+export function highlightIndex(view: BrowserView | null, key: string | null): number {
+  if (!view) return -1;
+  return key === null ? view.firstHighlight : view.rows.findIndex((r) => r.path === key);
+}
+
+// A highlight key no row has: nothing highlighted.
+export const NO_ROW = "";
+
 /**
- * The folder a typed path names when the list has no row of that name: a hidden
- * folder, node_modules, or one that isn't there. The browser asks whether it is a
- * folder, and if so passes `typedIsFolder` to browserView. Null when there is
- * nothing to ask: not a path, nothing after the last "/", a row of that name, or a
- * listing that isn't "ok".
+ * The highlight a start being checked keeps: the folder highlighted as it was asked
+ * for, kept as one the builder moved to (`key` itself if they did), or NO_ROW for
+ * none. A listing read meanwhile, with newer folders or one gone, then can't move
+ * the start's target.
  */
-export function unlistedTypedFolder(listing: FolderListing, read: BoxReading): string | null {
-  if (!read.isPath || listing.kind !== "ok") return null;
-  const typed = read.filter.trim();
-  if (!typed || namedRow(listing.entries, typed) >= 0) return null;
-  return typedFolder(read);
+export function pinHighlight(key: string | null, row: BrowserRow | undefined): string {
+  return key ?? row?.path ?? NO_ROW;
+}
+
+/**
+ * Starts the session, then saves the pick (where the next New opens): only a start
+ * that went through moves it. A start that fails rejects, and nothing is saved.
+ */
+export async function startThenRemember(
+  start: () => void | Promise<void>,
+  remember: () => void
+): Promise<void> {
+  await start();
+  remember();
 }
 
 // The highlight after ↓ (1) or ↑ (-1); from no highlight, either takes the first row.
@@ -196,6 +202,23 @@ export function moveHighlight(current: number, count: number, step: 1 | -1): num
 // The folder the box's text names, for Create with no row highlighted.
 export function typedFolder(read: BoxReading): string {
   return read.filter.trim() ? joinPath(read.folder, read.filter) : read.folder;
+}
+
+/**
+ * What Create, and Enter with no row highlighted, act on: the highlighted row's
+ * folder; else a Browse… pick, exactly as picked (a hidden folder has no row, and a
+ * name may end in a space, which the box's reading trims) while the box still holds
+ * it; else the folder a typed path names; else nothing.
+ */
+export function browserTarget(
+  row: BrowserRow | undefined,
+  picked: string | null,
+  query: string,
+  read: BoxReading | null
+): string | null {
+  if (row) return row.path;
+  if (picked !== null && picked === query) return picked;
+  return read?.isPath ? typedFolder(read) : null;
 }
 
 // The box's text with its last part replaced by `name` and a "/": what →, Tab or `›`
@@ -342,8 +365,8 @@ export interface BoxKey {
   repeat: boolean;
 }
 
-// "none": the key is the browser's but does nothing now (Tab with nothing to go
-// into, so the focus stays in the box; ← or ⌫ at the root; a held Enter).
+// "none": the key is the browser's but does nothing now (← or ⌫ at the root; a held
+// Enter).
 // "question" and "question-last": to the "already running" question's first and
 // last button.
 export type BoxIntent = "next" | "previous" | "in" | "up" | "enter" | "question" | "question-last" | "none";
@@ -352,16 +375,33 @@ export type BoxIntent = "next" | "previous" | "in" | "up" | "enter" | "question"
  * What a key in the Project box does; null leaves it to the box. Nothing while an
  * input method is composing: its keys pick and commit its candidates. → goes in
  * only with the caret at the end, and ← and ⌫ go up only in an empty box, so both
- * still edit the text. Only a fresh Enter picks: a held one would go on to answer
- * the question it raised, and its repeats then reach whatever has the focus next.
- * While the question shows (`asking`), Tab and Shift+Tab go to its buttons.
+ * still edit the text. Tab goes in only on a folder it can go into; else it moves
+ * the focus on, as Shift+Tab does. Only a fresh Enter picks: a held one
+ * would go on to answer the question it raised, and its repeats then reach whatever
+ * has the focus next. While the question shows (`asking`), Tab and Shift+Tab go to
+ * its buttons. While a start is checked (`starting`), the browser's keys do nothing,
+ * as pointerActs: Tab moves the focus on as anywhere, and typing still edits the box
+ * (Esc is the dialog's).
  */
 export function boxIntent(
   k: BoxKey,
   box: { value: string; caretAtEnd: boolean },
   goIn: boolean,
   up: boolean,
-  asking = false
+  asking = false,
+  starting = false
+): BoxIntent | null {
+  const intent = keyIntent(k, box, goIn, up, asking);
+  if (!starting || intent === null) return intent;
+  return k.key === "Tab" ? null : "none";
+}
+
+function keyIntent(
+  k: BoxKey,
+  box: { value: string; caretAtEnd: boolean },
+  goIn: boolean,
+  up: boolean,
+  asking: boolean
 ): BoxIntent | null {
   // 229: the key an input method took, in browsers that report it without isComposing.
   if (k.isComposing || k.keyCode === 229) return null;
@@ -375,8 +415,7 @@ export function boxIntent(
     case "ArrowRight":
       return box.caretAtEnd && goIn ? "in" : null;
     case "Tab":
-      if (k.shiftKey) return null;
-      return goIn ? "in" : "none";
+      return !k.shiftKey && goIn ? "in" : null;
     case "ArrowLeft":
     case "Backspace":
       if (box.value !== "") return null;
@@ -386,6 +425,68 @@ export function boxIntent(
     default:
       return null;
   }
+}
+
+// Whether a key closes the New dialog: Esc, wherever the focus is, even outside the
+// dialog (Clone from Git opens with none of its fields focused). Not when an input
+// method took it (229, as in boxIntent) to cancel what it is composing, nor when it
+// is for a diff window (`inDiffWindow`), which can sit above the dialog and closes
+// with its own Esc.
+export function closesDialog(
+  k: Pick<BoxKey, "key" | "isComposing" | "keyCode">,
+  inDiffWindow: boolean
+): boolean {
+  return k.key === "Escape" && !k.isComposing && k.keyCode !== 229 && !inDiffWindow;
+}
+
+// The "already running" question as a key, the same over renders while it asks
+// about the same folder, backend and session (the dialog makes a new object each
+// render): the focus goes to Go to it once, as it appears. Null with no question.
+export function questionKeyOf(
+  question: { path: string; backendLabel: string; name: string } | null
+): string | null {
+  return question ? `${question.path}\n${question.backendLabel}\n${question.name}` : null;
+}
+
+export type QuestionButton = "go-to" | "another";
+
+// What the question's buttons keep about the focus: the question it was last given
+// for, and which button holds it (null once the builder moved it elsewhere).
+export interface QuestionFocus {
+  key: string | null;
+  held: QuestionButton | null;
+}
+
+/**
+ * Whether a button of the question `key` (questionKeyOf) takes the focus as it
+ * mounts: Go to it, the first time for each question; and, when the buttons are
+ * drawn anew for the same one (the listing came in and the question moved under its
+ * row), whichever of the two held the focus.
+ */
+export function questionMountFocus(
+  state: QuestionFocus,
+  key: string | null,
+  button: QuestionButton
+): { focus: boolean; next: QuestionFocus } {
+  if (key === null) return { focus: false, next: state };
+  if (state.key !== key) return { focus: button === "go-to", next: { key, held: "go-to" } };
+  return { focus: state.held === button, next: state };
+}
+
+/**
+ * Whether the pointer acts in the list or on the path line. Nothing while a start is
+ * checked (`starting`): it is for the highlighted folder, and moving the highlight
+ * would drop it, while a second pick would be refused (one start at a time). Else a
+ * click (a row, its Start or `›`, a part of the path line) acts; a move moves the
+ * highlight only when the pointer really moved (a list scrolled by the keys under a
+ * still pointer must not take it back), and not while the question shows (`asking`).
+ */
+export function pointerActs(
+  gesture: "click" | "move",
+  { moved = true, starting, asking }: { moved?: boolean; starting: boolean; asking: boolean }
+): boolean {
+  if (starting) return false;
+  return gesture === "click" || (moved && !asking);
 }
 
 // Where Tab (or Shift+Tab, `back`) goes from one of the question's buttons: Go to it,

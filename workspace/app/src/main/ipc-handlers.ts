@@ -34,8 +34,8 @@ import { testServer } from "./secretary/speech";
 import { secretary, switchMode } from "./secretary";
 import { copyIntoFolder, describePath, displayPath, dropStillWaiting } from "./file-drop";
 import { debugTrace } from "./debug-trace";
-import { cancelClone, checkFolder, cloneRepo, lastClonedInto, resolveTypedPath } from "./new-project";
-import { browseStart, listFolder, rememberPick, rememberedStart } from "./folder-list";
+import { cancelClone, checkFolder, cloneRepo, lastClonedInto } from "./new-project";
+import { browseStart, listFolder, pickerStart, rememberPick, rememberedStart } from "./folder-list";
 import type {
   DiffSide,
   DropCopyOutcome,
@@ -228,7 +228,8 @@ export function registerIpcHandlers() {
   // (the folder of the last project picked, kept across restarts), or else beside
   // the top contact's, a fair guess before the first pick (new contacts go to the
   // top of their project, so it isn't always the newest one). Its New Folder button is how a new project is
-  // made (epic new-project). Given a start folder, it opens there. A project picked
+  // made (epic new-project). Given a start folder, it opens there (pickerStart: the
+  // browser's folder exactly, Clone into's text as typed). A project picked
   // here is remembered as one picked in the browser; Clone into's Browse, the one
   // call with a title, picks where to clone instead and leaves the start alone.
   ipcMain.handle("select-directory", async (_event, startFolder?: unknown, title?: unknown) => {
@@ -241,7 +242,7 @@ export function registerIpcHandlers() {
       properties: ["openDirectory", "createDirectory"],
       title: titled ? title : "Select project directory",
       defaultPath: given
-        ? resolveTypedPath(startFolder)
+        ? await pickerStart(startFolder, !titled)
         : ((await rememberedStart()) ?? (top ? dirname(top.cwd) : undefined)),
     });
     if (result.canceled || result.filePaths.length === 0) return null;

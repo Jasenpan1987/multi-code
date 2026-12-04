@@ -8,20 +8,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { BackendName, FolderListing, Instance } from "../../shared/types";
 import {
   boxIntent,
+  browserTarget,
   browserView,
   canGoIn,
   completePath,
   contactTag,
   crumbsOf,
+  highlightIndex,
   moveHighlight,
   nameSegments,
   parentFolder,
+  pinHighlight,
+  pointerActs,
+  questionKeyOf,
+  questionMountFocus,
   questionTab,
   rowAction,
-  typedFolder,
-  unlistedTypedFolder,
   type BrowserRow,
   type BrowserView,
+  type QuestionButton,
+  type QuestionFocus,
 } from "./folderBrowsing";
 import { ageText, readQuery } from "./folderFilter";
 
@@ -35,12 +41,8 @@ export interface FolderBrowserState {
   // Null until the listing of read.folder is in.
   view: BrowserView | null;
   highlight: number;
-  // What Create and Enter with no row act on: the highlighted row's folder, else
-  // the folder a typed path names, else null.
+  // What Create and Enter with no row act on (browserTarget).
   target: string | null;
-  // Whether a typed path the list has no row for is still being looked up: until
-  // it answers, the highlight may be a near miss, so Enter and Create wait.
-  checking: boolean;
   setQuery: (text: string) => void;
   goTo: (folder: string) => void;
   goIn: (row: BrowserRow) => void;
@@ -55,8 +57,9 @@ export interface FolderBrowserState {
 /**
  * The browser of one opening of the dialog: it starts where browseStart says, and
  * lists the folder the box's text names while `active` (Open folder shown).
+ * `starting`: a start is being checked, for the folder highlighted now.
  */
-export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserState {
+export function useFolderBrowser(open: boolean, active: boolean, starting = false): FolderBrowserState {
   const [home, setHome] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [query, setQueryState] = useState("");
@@ -65,8 +68,8 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
   // highlights nothing.
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{ folder: string; listing: FolderListing } | null>(null);
-  // Whether a typed path the list has no row for is a folder (unlistedTypedFolder).
-  const [typedChecked, setTypedChecked] = useState<{ path: string; isFolder: boolean } | null>(null);
+  // The last Browse… pick, as picked: the target while the box still holds it.
+  const [picked, setPicked] = useState<string | null>(null);
   // Listings seen since the dialog opened: going back up shows the folder at once,
   // while a fresh listing is read.
   const cache = useRef(new Map<string, FolderListing>());
@@ -97,7 +100,7 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
       setQueryState("");
       setHighlightKey(null);
       setLoaded(null);
-      setTypedChecked(null);
+      setPicked(null);
       listings.clear();
       numbering.latest = 0;
       numbering.latestOf.clear();
@@ -125,32 +128,19 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
   }, [open, active, listedFolder]);
 
   const current = read && loaded?.folder === read.folder ? loaded.listing : null;
-  const unlisted = current && read ? unlistedTypedFolder(current, read) : null;
-  useEffect(() => {
-    if (unlisted === null) return;
-    let cancelled = false;
-    // checkFolder trims, which changes nothing here: readQuery trimmed the box.
-    void window.electronAPI.checkFolder(unlisted).then((found) => {
-      if (!cancelled) setTypedChecked({ path: unlisted, isFolder: found.kind === "directory" });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [unlisted]);
-  const checking = unlisted !== null && typedChecked?.path !== unlisted;
-  const typedIsFolder = unlisted !== null && typedChecked?.path === unlisted && typedChecked.isFolder;
 
-  const view = useMemo(
-    () => (read && current ? browserView(current, read, typedIsFolder) : null),
-    [read, current, typedIsFolder]
-  );
-  const highlight = !view
-    ? -1
-    : highlightKey === null
-      ? view.firstHighlight
-      : view.rows.findIndex((r) => r.path === highlightKey);
+  const view = useMemo(() => (read && current ? browserView(current, read) : null), [read, current]);
+  const highlight = highlightIndex(view, highlightKey);
   const row = view?.rows[highlight];
-  const target = row ? row.path : read?.isPath ? typedFolder(read) : null;
+  const target = browserTarget(row, picked, query, read);
+
+  // From the moment a start is asked for, its folder stays highlighted (pinHighlight)
+  // until the builder moves the highlight or edits the box, so a listing read while
+  // it is checked can't change what it starts in. Before anything else can render.
+  useLayoutEffect(() => {
+    // Only as a start begins, with the row highlighted then.
+    if (starting && active) setHighlightKey((key) => pinHighlight(key, row));
+  }, [starting]);
 
   const setQuery = useCallback((text: string) => {
     setQueryState(text);
@@ -207,12 +197,14 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
   );
 
   // The system picker, opened where the browser is. Its pick fills the box, as the
-  // path field's Browse did, highlighted so Create starts there.
+  // path field's Browse did, highlighted so Create starts there, and is the target
+  // as picked until the box is edited, row or no row.
   const browse = useCallback(async () => {
     const dir = await window.electronAPI.selectDirectory(listedFolder ?? undefined);
     if (!dir) return;
     setQueryState(dir);
     setHighlightKey(dir);
+    setPicked(dir);
     revealRef.current = true;
   }, [listedFolder]);
 
@@ -224,7 +216,6 @@ export function useFolderBrowser(open: boolean, active: boolean): FolderBrowserS
     view,
     highlight,
     target,
-    checking,
     setQuery,
     goTo,
     goIn,
@@ -302,14 +293,48 @@ export function FolderBrowser({
     }
   }, [view, viewKey, highlight, browser.revealRef]);
 
-  // The question, with its buttons, in sight as it appears.
+  // The question, with its buttons, in sight as it appears, and the focus on Go to
+  // it: a fresh Enter then goes to the session, from Enter in the box as from Create
+  // (which is disabled while the start was checked, and would hold the focus
+  // nowhere). As the buttons mount (questionMountFocus): once per question, so Tab
+  // can move on from it, and again for whichever button held the focus when the
+  // question moves under its row as the listing comes in, which draws them anew.
+  const questionKey = questionKeyOf(question);
+  const questionFocus = useRef<QuestionFocus>({ key: null, held: null });
+  const mounted = useMemo(() => {
+    const ofButton =
+      (button: QuestionButton, ref: RefObject<HTMLButtonElement | null>) =>
+      (element: HTMLButtonElement | null) => {
+        ref.current = element;
+        if (!element) return;
+        const { focus, next } = questionMountFocus(questionFocus.current, questionKey, button);
+        questionFocus.current = next;
+        if (focus) element.focus();
+      };
+    return { goTo: ofButton("go-to", goToRef), another: ofButton("another", anotherRef) };
+  }, [questionKey]);
+  // Which button holds the focus. A blur as a button is drawn anew goes to no element.
+  const heldBy = (button: QuestionButton) => ({
+    onFocus: () => {
+      questionFocus.current.held = button;
+    },
+    onBlur: (e: React.FocusEvent) => {
+      if (e.relatedTarget) questionFocus.current.held = null;
+    },
+  });
   useLayoutEffect(() => {
-    if (question) listRef.current?.querySelector(".fx-ask")?.scrollIntoView({ block: "nearest" });
-  }, [question]);
+    // Gone: asked again, the question takes the focus again.
+    if (questionKey === null) questionFocus.current = { key: null, held: null };
+    else listRef.current?.querySelector(".fx-ask")?.scrollIntoView({ block: "nearest" });
+  }, [questionKey]);
+
+  // Clicks in the list and on the path line wait while a start is checked (pointerActs).
+  const clicks = pointerActs("click", { starting: busy, asking: question !== null });
 
   // Enter or a click on a row. The row is highlighted first: a pick is for the
   // folder highlighted (the dialog drops one whose folder has changed).
   const activate = (index: number | null) => {
+    if (!clicks) return;
     const row = index === null ? undefined : view?.rows[index];
     if (!row || index === null) {
       onStart(browser.target);
@@ -323,7 +348,7 @@ export function FolderBrowser({
 
   const startRow = (index: number) => {
     const row = view?.rows[index];
-    if (!row) return;
+    if (!row || !clicks) return;
     if (index !== highlight) browser.setHighlight(index);
     onStart(row.path);
   };
@@ -342,10 +367,22 @@ export function FolderBrowser({
       <span className="grow">
         A {question.backendLabel} session is already running here: <b>{question.name}</b>
       </span>
-      <button ref={goToRef} className="mini-btn primary" onClick={onGoToRunning} onKeyDown={tabFrom("go-to")}>
+      <button
+        ref={mounted.goTo}
+        className="mini-btn primary"
+        onClick={onGoToRunning}
+        onKeyDown={tabFrom("go-to")}
+        {...heldBy("go-to")}
+      >
         Go to it
       </button>
-      <button ref={anotherRef} className="mini-btn" onClick={onStartAnother} onKeyDown={tabFrom("another")}>
+      <button
+        ref={mounted.another}
+        className="mini-btn"
+        onClick={onStartAnother}
+        onKeyDown={tabFrom("another")}
+        {...heldBy("another")}
+      >
         Start another
       </button>
     </div>
@@ -373,7 +410,8 @@ export function FolderBrowser({
       },
       canGoIn(row),
       browser.folder !== null && parentFolder(browser.folder) !== null,
-      question !== null
+      question !== null,
+      busy
     );
     if (intent === null) return;
     e.preventDefault();
@@ -383,9 +421,7 @@ export function FolderBrowser({
     else if (intent === "up") browser.goUp();
     else if (intent === "question") goToRef.current?.focus();
     else if (intent === "question-last") anotherRef.current?.focus();
-    // Not on a near miss while a typed path is still looked up: pressed again, it
-    // acts on the answer.
-    else if (intent === "enter" && !browser.checking) activate(highlight >= 0 ? highlight : null);
+    else if (intent === "enter") activate(highlight >= 0 ? highlight : null);
   };
 
   const now = Date.now();
@@ -428,7 +464,9 @@ export function FolderBrowser({
               <span
                 className={`fx-crumb${i === crumbs.length - 1 ? " last" : ""}`}
                 title={c.path}
-                onClick={() => browser.goTo(c.path)}
+                onClick={() => {
+                  if (clicks) browser.goTo(c.path);
+                }}
               >
                 {c.label}
               </span>
@@ -443,13 +481,12 @@ export function FolderBrowser({
           className="fx-list"
           onMouseDown={keepFocus}
           onMouseMove={(e) => {
-            // Only a real move: a list scrolled by the keys under a still pointer
-            // must not take the highlight back.
             const last = pointer.current;
             pointer.current = { x: e.clientX, y: e.clientY };
-            if (last && last.x === e.clientX && last.y === e.clientY) return;
-            // The question stays with its row while the pointer goes to its buttons.
-            if (question) return;
+            const moved = !last || last.x !== e.clientX || last.y !== e.clientY;
+            // The question stays with its row while the pointer goes to its buttons,
+            // and a start being checked with its folder.
+            if (!pointerActs("move", { moved, starting: busy, asking: question !== null })) return;
             const item = (e.target as HTMLElement).closest<HTMLElement>(".fx-item");
             const index = item ? Number(item.dataset.i) : -1;
             if (index >= 0 && index !== highlight) browser.setHighlight(index);
@@ -472,7 +509,9 @@ export function FolderBrowser({
                 age={row.entry ? ageText(row.entry.changedAt, now) : null}
                 onActivate={activate}
                 onStart={startRow}
-                onGoIn={browser.goIn}
+                onGoIn={(into) => {
+                  if (clicks) browser.goIn(into);
+                }}
                 after={i === questionRow ? questionView : null}
               />
             );

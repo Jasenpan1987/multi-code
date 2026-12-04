@@ -8,7 +8,8 @@
 // the state the one before it saved, so two quick clicks both count: the second never
 // overwrites the first with a state read before the first came back. A change made
 // before the saved state has loaded waits for it, so it can't wipe the saved folds. A
-// refused save keeps what was drawn, and is only logged.
+// refused save keeps what was drawn; it is logged, and the change resolves to false,
+// so App tells the builder.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EMPTY_FOLD, type FoldState } from "../../shared/projectGroups";
@@ -18,9 +19,10 @@ export type FoldChange = (fold: FoldState) => FoldState;
 export interface FoldKeeper {
   /**
    * Apply `change` to the latest saved state and save the result. Resolves once it is
-   * saved, refused, or skipped: a change that returns its argument saves nothing.
+   * saved, refused, or skipped: to false when main refused the save, else true. A
+   * change that returns its argument saves nothing.
    */
-  update(change: FoldChange): Promise<void>;
+  update(change: FoldChange): Promise<boolean>;
   /** No more onChange calls, for an unmounted sidebar. */
   stop(): void;
 }
@@ -39,22 +41,25 @@ export function createFoldKeeper(store: FoldStore): FoldKeeper {
     current = fold;
     if (!stopped) store.onChange(fold);
   };
-  let queue: Promise<void> = store.load().then(apply, (err: unknown) => {
+  let queue: Promise<unknown> = store.load().then(apply, (err: unknown) => {
     store.onError("load", err);
   });
   return {
     update(change) {
-      queue = queue.then(async () => {
-        if (stopped) return;
+      const done = queue.then(async () => {
+        if (stopped) return true;
         const next = change(current);
-        if (next === current) return;
+        if (next === current) return true;
         try {
           apply(await store.save(next));
+          return true;
         } catch (err) {
           store.onError("save", err);
+          return false;
         }
       });
-      return queue;
+      queue = done;
+      return done;
     },
     stop() {
       stopped = true;
@@ -64,11 +69,12 @@ export function createFoldKeeper(store: FoldStore): FoldKeeper {
 
 /**
  * The folds and a way to change them. `updateFold` takes a change rather than a
- * state, applied to the latest saved state (see createFoldKeeper).
+ * state, applied to the latest saved state, and resolves to whether it is saved
+ * (FoldKeeper.update).
  */
 export function useSidebarFold(): {
   fold: FoldState;
-  updateFold: (change: FoldChange) => Promise<void>;
+  updateFold: (change: FoldChange) => Promise<boolean>;
 } {
   const [fold, setFold] = useState<FoldState>(EMPTY_FOLD);
   const keeperRef = useRef<FoldKeeper | null>(null);
@@ -90,7 +96,7 @@ export function useSidebarFold(): {
   }, []);
 
   const updateFold = useCallback(
-    (change: FoldChange) => keeperRef.current?.update(change) ?? Promise.resolve(),
+    (change: FoldChange) => keeperRef.current?.update(change) ?? Promise.resolve(true),
     []
   );
 

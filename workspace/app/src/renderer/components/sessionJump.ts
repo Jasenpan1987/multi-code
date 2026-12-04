@@ -49,20 +49,133 @@ export interface SelectionSeq {
   next(): number;
 }
 
+/** The class xterm.js gives the textarea that takes a terminal's keys. */
+const TERMINAL_INPUT = "xterm-helper-textarea";
+
 /**
- * A jump: open what folds the session away, then select it, unless the builder has
- * selected something else while the folds were being saved (a row click, a digit,
- * another jump). A late jump then drops its select and focus rather than taking the
- * builder back. Resolves to whether it selected.
+ * Whether a jump takes the focus from `focused` as it starts: only from a terminal's
+ * input. Otherwise what is typed while the folds save (Option+Shift+Down, then Enter)
+ * goes into the session being left, where an Enter can send or answer. A dialog's
+ * field, or anything else, keeps it.
+ */
+export function leavesAtJumpStart(focused: Pick<Element, "classList"> | null): boolean {
+  return focused?.classList.contains(TERMINAL_INPUT) ?? false;
+}
+
+/**
+ * A jump's second reveal (jumpUnlessOvertaken), on `now`, the folds as they are once
+ * its first change is saved: what hides session `id` opened again, by the list as it
+ * is now, since the list may have changed during the save (its project went to the
+ * closed "Stopped projects" when its last running session exited). Unless the
+ * builder has since folded it away themselves: folded its project, or closed
+ * "Stopped projects" with it in there. Their fold is the newer choice and stands, so
+ * `now` comes back as it is. A fold of anything else leaves the reveal to go on.
+ * `since` is the state the jump's first change saved.
+ */
+export function revealAgain(
+  since: FoldState,
+  now: FoldState,
+  items: readonly GroupInput[],
+  id: string,
+  source: SelectSource
+): FoldState {
+  const session = items.find((s) => s.id === id);
+  if (!session) return now;
+  const foldedIt = !since.folded.includes(session.cwd) && now.folded.includes(session.cwd);
+  const inStopped = !items.some((s) => s.cwd === session.cwd && s.status === "running");
+  const closedIt = since.stoppedProjectsOpen && !now.stoppedProjectsOpen && inStopped;
+  if (foldedIt || closedIt) return now;
+  return foldForSelect(now, items, id, source);
+}
+
+/** A jump still saving its folds: its target and its selection's number. */
+export interface PendingJump {
+  id: string;
+  seq: number;
+}
+
+/**
+ * The session the next Option+Shift+Down/Up or "N notes" jump counts from: the target
+ * of a jump still saving its folds, while it is the latest selection and still in the
+ * list (`listed`), else the one shown. So two quick presses go to the next session
+ * and the one after, rather than to the same one twice; and a target removed while
+ * its jump waits (which won't be selected) doesn't send the next press back to the
+ * top.
+ */
+export function jumpFrom(
+  pending: PendingJump | null,
+  latest: number,
+  selectedId: string | null,
+  listed: (id: string) => boolean
+): string | null {
+  return pending && pending.seq === latest && listed(pending.id) ? pending.id : selectedId;
+}
+
+/** What a jump does, in order (jumpUnlessOvertaken). */
+export interface JumpSteps {
+  /** Where the jump marks itself while it saves (jumpFrom); a React ref will do. */
+  pending: { current: PendingJump | null };
+  /** Takes the focus from the terminal that has it, if one does (leavesAtJumpStart). */
+  leave: () => void;
+  /**
+   * Applies `change` to the latest folds and saves the result (App's updateFold).
+   * Resolves once saved, to false when main refused the save.
+   */
+  changeFold: (change: (fold: FoldState) => FoldState) => Promise<boolean>;
+  /** The session list as it is now. */
+  items: () => readonly GroupInput[];
+  /** Shows the session. */
+  select: () => void;
+  /** Whether a dialog is open over the window: the note editor, New, Duplicate, a confirm. */
+  dialogOpen: () => boolean;
+  /** Gives the shown session's terminal the focus. */
+  focus: () => void;
+}
+
+/**
+ * A jump to session `id`: open what folds it away (foldForSelect), then select it,
+ * unless the builder has selected something else while the folds were being saved (a
+ * row click, a digit, another jump). A late jump then drops its select and focus
+ * rather than taking the builder back. The terminal being left loses the focus at
+ * once, so nothing typed meanwhile reaches it.
+ *
+ * Once saved, the jump reveals once more (revealAgain), on the folds as they are
+ * then: the list may have changed during the save. Only once: the list may change
+ * again, and a jump never loops. Not after a refused save, which App has told the
+ * builder about; the jump still selects.
+ *
+ * A session removed while the folds saved isn't selected (that would show an empty
+ * pane): the selection stays where it was. A dialog open by the time it selects
+ * keeps the focus: the session is shown behind it, and what the builder types still
+ * goes into the dialog. Resolves to whether it selected.
  */
 export async function jumpUnlessOvertaken(
   seq: SelectionSeq,
-  reveal: () => Promise<void>,
-  select: () => void
+  id: string,
+  source: SelectSource,
+  steps: JumpSteps
 ): Promise<boolean> {
   const mine = seq.next();
-  await reveal();
-  if (seq.current() !== mine) return false;
-  select();
-  return true;
+  steps.pending.current = { id, seq: mine };
+  try {
+    steps.leave();
+    // What the first change asked to save; unset if it never ran.
+    const first: { fold?: FoldState } = {};
+    const saved = await steps.changeFold((f) => {
+      first.fold = foldForSelect(f, steps.items(), id, source);
+      return first.fold;
+    });
+    if (seq.current() !== mine) return false;
+    const since = first.fold;
+    if (saved && since) {
+      await steps.changeFold((f) => revealAgain(since, f, steps.items(), id, source));
+      if (seq.current() !== mine) return false;
+    }
+    if (!steps.items().some((s) => s.id === id)) return false;
+    steps.select();
+    if (!steps.dialogOpen()) steps.focus();
+    return true;
+  } finally {
+    if (steps.pending.current?.seq === mine) steps.pending.current = null;
+  }
 }

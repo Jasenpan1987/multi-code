@@ -24,7 +24,13 @@ import type { PromptDetail } from "./remote/promptExtract";
 import { remoteServer } from "./remote/ws-server";
 import type { ContextUsage, SessionNote } from "../shared/types";
 import { NOTE_MAX_LENGTH } from "../shared/types";
-import { moveInProject, moveProjectInOrder, newContactIndex, projectName } from "../shared/projectGroups";
+import {
+  moveInProject,
+  moveProjectInOrder,
+  newContactIndex,
+  orderAfterRemove,
+  projectName,
+} from "../shared/projectGroups";
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
@@ -162,6 +168,9 @@ interface ManagedInstance {
   firstMessage?: string;
   firstMessageSession?: string;
   firstMessageReadAt?: number;
+  // `firstMessage` was carried to this record and the read that checks it failed
+  // (carryFirstMessage): it is shown, and read again as a session with none yet is.
+  firstMessageUnchecked?: boolean;
   // The session whose turn last ended, when the backend says (OpenCode). Its terminal
   // can be showing another of the contact's sessions by then.
   endedSession?: string;
@@ -1146,6 +1155,12 @@ export class ProcessManager {
           // session is the same and its first message may just have landed.
           if (!home) this.refreshFirstMessage(instance, true);
           this.sendContextUsage(instance);
+          // The row's first message goes with home and comes back after it. The
+          // renderer lists again on this event (not on the one above), and the
+          // session it names is the contact's, as a listing reports it.
+          if (instance.sessionId && this.mainWindow && !this.mainWindow.isDestroyed()) {
+            this.mainWindow.webContents.send("instance-session-id", id, instance.sessionId);
+          }
         },
         onWorking: (working) => {
           if (this.instances.get(id) !== instance || !instance.ptyProcess) return;
@@ -1581,7 +1596,19 @@ export class ProcessManager {
       this.clearSecretaryEvent(instance);
       this.teardownObservers(instance);
     }
-    this.instances.delete(id);
+    // Its project keeps its place, also when this was the project's first contact
+    // (orderAfterRemove). The Map's insertion order is the stored order.
+    const order = orderAfterRemove(
+      [...this.instances.keys()],
+      (key) => this.instances.get(key)?.cwd,
+      id
+    );
+    const rebuilt = new Map<string, ManagedInstance>();
+    for (const key of order) {
+      const kept = this.instances.get(key);
+      if (kept) rebuilt.set(key, kept);
+    }
+    this.instances = rebuilt;
     this.notes.delete(id);
     this.persist();
     remoteServer.broadcastInstances();
@@ -1702,41 +1729,82 @@ export class ProcessManager {
   private refreshFirstMessage(instance: ManagedInstance, again = false) {
     if (!namedAfterFolder(instance) || instance.homeShown) return;
     const sessionId = this.readableSessionId(instance);
-    if (!sessionId) return;
+    // Only a contact with no session of its own has none: its folder's fallback is
+    // gone (the transcript deleted), and what was read from it goes with it.
+    if (!sessionId) {
+      this.forgetFirstMessage(instance);
+      return;
+    }
+    // A contact with no session of its own, whose folder's latest is another
+    // contact's: its start opens a fresh one (sessionStartFor), so it has none yet.
+    if (
+      !instance.sessionId &&
+      !instance.ownSessionId &&
+      this.isSessionClaimedBy(sessionId, instance.id)
+    ) {
+      this.forgetFirstMessage(instance);
+      return;
+    }
     if (instance.firstMessageSession === sessionId) {
-      if (instance.firstMessage !== undefined) return;
+      if (instance.firstMessage !== undefined && !instance.firstMessageUnchecked) return;
       const readAt = instance.firstMessageReadAt ?? 0;
       if (!again && Date.now() - readAt < FIRST_MESSAGE_RETRY_MS) return;
     } else {
       this.forgetFirstMessage(instance);
       instance.firstMessageSession = sessionId;
     }
-    let text: string | null;
-    try {
-      text = getBackend(instance.backend).readFirstMessage(sessionId);
-    } catch {
-      // Backends are documented to return null rather than throw.
-      text = null;
-    }
-    instance.firstMessage = text ? firstMessageLine(text) || undefined : undefined;
+    const text = this.readFirstMessage(instance, sessionId);
     instance.firstMessageReadAt = Date.now();
+    // Still unreadable: an unchecked message stays on the row until a read works.
+    if (text === null && instance.firstMessageUnchecked) return;
+    instance.firstMessage = text ? firstMessageLine(text) || undefined : undefined;
+    instance.firstMessageUnchecked = undefined;
   }
 
   private forgetFirstMessage(instance: ManagedInstance) {
     instance.firstMessage = undefined;
     instance.firstMessageSession = undefined;
     instance.firstMessageReadAt = undefined;
+    instance.firstMessageUnchecked = undefined;
+  }
+
+  // The backend's read: "" for a session with none yet or no record of it, null for
+  // one that can't be read. Never throws.
+  private readFirstMessage(instance: ManagedInstance, sessionId: string): string | null {
+    try {
+      return getBackend(instance.backend).readFirstMessage(sessionId);
+    } catch {
+      // Backends are documented to return null rather than throw.
+      return null;
+    }
   }
 
   // A contact's new record (start, restart) keeps what was read for the session it
   // opens again, so the row the renderer redraws from it keeps its first message. A
   // session it didn't read yet is read now.
+  //
+  // A found message is read once more, since it is never read again after: a
+  // transcript deleted while the contact was stopped starts a blank conversation under
+  // the same id (Claude), and one replaced starts with another message. The read stops
+  // at that message. What it finds is the row's: none yet ("") until the next
+  // activity reads the new first prompt. A session that can't be read just then
+  // (null) keeps what was found, unchecked and not marked read: the next activity,
+  // or a listing 30 s after the read that found it, reads it again.
   private carryFirstMessage(from: ManagedInstance, to: ManagedInstance) {
     const session = to.sessionId ?? to.ownSessionId;
     if (session && from.firstMessageSession === session) {
       to.firstMessage = from.firstMessage;
       to.firstMessageSession = from.firstMessageSession;
       to.firstMessageReadAt = from.firstMessageReadAt;
+      if (to.firstMessage !== undefined) {
+        const text = this.readFirstMessage(to, session);
+        if (text === null) {
+          to.firstMessageUnchecked = true;
+        } else {
+          to.firstMessage = firstMessageLine(text) || undefined;
+          to.firstMessageReadAt = Date.now();
+        }
+      }
     }
     this.refreshFirstMessage(to);
   }
