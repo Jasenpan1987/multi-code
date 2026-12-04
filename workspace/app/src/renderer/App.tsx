@@ -16,6 +16,7 @@ import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
 import { newContactIndex, orderAfterRemove, projectGroups } from "../shared/projectGroups";
 import {
+  focusStillWanted,
   foldForSelect,
   jumpFrom,
   jumpUnlessOvertaken,
@@ -78,6 +79,19 @@ const DEFAULT_EXPANDED_SECTION = "git";
 const MOVE_FAILED = "Could not save the new order. It is still as it was.";
 // A fold change main could not save (changeFold).
 const FOLDS_FAILED = "Could not save the sidebar's folds. They are as they were.";
+
+// A session's terminal takes the focus once React has drawn it, on the next frame,
+// unless by then something else has it (focusStillWanted) or, with `dialogs`, a
+// dialog is open.
+function focusTerminalSoon(id: string, dialogs: boolean) {
+  const asked = document.activeElement;
+  requestAnimationFrame(() => {
+    const dialogOpen = dialogs && document.querySelector(".dialog-overlay") !== null;
+    if (focusStillWanted(asked, document.activeElement, document.body, dialogOpen)) {
+      getTerminal(id)?.focus();
+    }
+  });
+}
 
 // A new contact (+ New, Duplicate, Fork) put where main stores it: the top of its
 // project, or the top of the list for a folder with none. `instances` is the stored
@@ -567,7 +581,7 @@ export function App() {
         dialogOpen: () => document.querySelector(".dialog-overlay") !== null,
         focus: () => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          requestAnimationFrame(() => getTerminal(id)?.focus());
+          focusTerminalSoon(id, true);
         },
       });
     },
@@ -788,7 +802,8 @@ export function App() {
   const refocusShownTerminal = useCallback(() => {
     swallowHeldKeyRepeats(window);
     const id = selectedIdRef.current;
-    if (id) requestAnimationFrame(() => getTerminal(id)?.focus());
+    // No dialog check: the one just done with may still be drawn when asked.
+    if (id) focusTerminalSoon(id, false);
   }, []);
 
   const handleRemove = useCallback(

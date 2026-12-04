@@ -179,3 +179,20 @@ export async function jumpUnlessOvertaken(
     if (steps.pending.current?.seq === mine) steps.pending.current = null;
   }
 }
+
+/**
+ * Whether a terminal focus put off to the next frame still goes ahead: not with a
+ * dialog open, and not once something else took the focus after it was asked for
+ * (`asked`: what held the focus then). A window behind others draws no frames, so
+ * that frame can come seconds late: QA saw an alias typed into a reopened New go to
+ * the terminal behind it, Enter and all.
+ */
+export function focusStillWanted(
+  asked: Element | null,
+  now: Element | null,
+  body: Element,
+  dialogOpen: boolean
+): boolean {
+  if (dialogOpen) return false;
+  return now === null || now === body || now === asked;
+}

@@ -13,6 +13,7 @@ import {
   type PendingJump,
   type SelectionSeq,
   type SelectSource,
+  focusStillWanted,
 } from "./sessionJump";
 
 // shop has two sessions, one running; blog has one, stopped (in Stopped projects).
@@ -519,5 +520,27 @@ describe("jumpUnlessOvertaken", () => {
       expect(shop.drawn()).toBe(shut);
       expect(done).toEqual(["leave", "select a1", "focus a1"]);
     });
+  });
+});
+
+describe("focusStillWanted", () => {
+  const body = { id: "body" } as unknown as Element;
+  const asked = { id: "button" } as unknown as Element;
+  const other = { id: "alias box" } as unknown as Element;
+
+  it("goes ahead when the focus is where it was asked for, or nowhere", () => {
+    expect(focusStillWanted(body, body, body, false)).toBe(true);
+    expect(focusStillWanted(asked, asked, body, false)).toBe(true);
+    expect(focusStillWanted(asked, body, body, false)).toBe(true);
+    expect(focusStillWanted(asked, null, body, false)).toBe(true);
+  });
+
+  it("gives way to whatever took the focus meanwhile, as a reopened New's box", () => {
+    expect(focusStillWanted(body, other, body, false)).toBe(false);
+    expect(focusStillWanted(asked, other, body, false)).toBe(false);
+  });
+
+  it("gives way to an open dialog", () => {
+    expect(focusStillWanted(body, body, body, true)).toBe(false);
   });
 });
