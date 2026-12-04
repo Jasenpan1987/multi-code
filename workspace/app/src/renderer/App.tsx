@@ -81,13 +81,14 @@ const MOVE_FAILED = "Could not save the new order. It is still as it was.";
 const FOLDS_FAILED = "Could not save the sidebar's folds. They are as they were.";
 
 // A session's terminal takes the focus once React has drawn it, on the next frame,
-// unless by then something else has it (focusStillWanted) or, with `dialogs`, a
-// dialog is open.
-function focusTerminalSoon(id: string, dialogs: boolean) {
+// unless by then something else has it or a dialog has opened (focusStillWanted). A
+// dialog already drawn when asked doesn't count: it is the one just done with.
+function focusTerminalSoon(id: string) {
   const asked = document.activeElement;
+  const drawn = new Set(document.querySelectorAll(".dialog-overlay"));
   requestAnimationFrame(() => {
-    const dialogOpen = dialogs && document.querySelector(".dialog-overlay") !== null;
-    if (focusStillWanted(asked, document.activeElement, document.body, dialogOpen)) {
+    const opened = [...document.querySelectorAll(".dialog-overlay")].some((d) => !drawn.has(d));
+    if (focusStillWanted(asked, document.activeElement, document.body, opened)) {
       getTerminal(id)?.focus();
     }
   });
@@ -581,7 +582,7 @@ export function App() {
         dialogOpen: () => document.querySelector(".dialog-overlay") !== null,
         focus: () => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          focusTerminalSoon(id, true);
+          focusTerminalSoon(id);
         },
       });
     },
@@ -802,8 +803,7 @@ export function App() {
   const refocusShownTerminal = useCallback(() => {
     swallowHeldKeyRepeats(window);
     const id = selectedIdRef.current;
-    // No dialog check: the one just done with may still be drawn when asked.
-    if (id) focusTerminalSoon(id, false);
+    if (id) focusTerminalSoon(id);
   }, []);
 
   const handleRemove = useCallback(
