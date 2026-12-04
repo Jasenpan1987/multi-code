@@ -287,7 +287,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1411: QA in a dev build
 - **Type:** qa
-- **Status:** ready
+- **Status:** done
 - **Story:** all
 - **Description:** In an isolated dev instance (`--user-data-dir=/tmp/...`, fake contacts
   in the builder's shape, a temp folder tree with a shared-prefix folder of 80 and one of
@@ -334,3 +334,8 @@ a `+` per project, and the keys working across projects.
 - 2026-12-05: Audit: a folder is dated by its own time (checked on the builder's real folders);
   PRD v1.1. Review loop over the whole epic (GPT, four areas, six rounds, about 42 fixes; the
   rest is in `.omt/projects-decisions.md`). T-1411 QA running.
+- 2026-12-05: T-1411 done: `qa-report.md`, 67 of 68 criteria pass, none fail (Browse… not
+  testable). Bugs 1 to 3 fixed: a project name's shared start gives way first in the
+  sidebar; a late terminal focus gives way to what took the focus since; Enter in Alias
+  means Create. Bug 4 (the sidebar is one line after a restart) goes to the builder; bug 5
+  (`cloneRepo` tests) predates the epic. Next: the builder's check, then the release.
