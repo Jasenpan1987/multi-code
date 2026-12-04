@@ -1,5 +1,7 @@
 import * as pty from "node-pty";
 import { BrowserWindow } from "electron";
+import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { loadContacts, saveContacts } from "./store";
@@ -34,6 +36,8 @@ import {
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
+import { contactSpelling, mainWorktreeOf } from "./git-worktree";
+import { insidePrivacyProtected } from "./folder-list";
 import { RunStateTracker, type RunState } from "./run-state";
 import { INSTANCE_ENV, SPAWN_ENV } from "./backends/instance-env";
 import { KEY_GAP_MS } from "./secretary/dialog";
@@ -42,6 +46,9 @@ import type { AnswerPlan } from "./secretary/dialog";
 export interface InstanceInfo {
   id: string;
   cwd: string;
+  // The repository's main folder when `cwd` is a linked git worktree: the project
+  // the sidebar puts it under (epic projects, PRD v1.3). Derived, never saved.
+  projectCwd?: string;
   alias?: string;
   status: "running" | "stopped";
   startedAt: number;
@@ -798,7 +805,7 @@ export class ProcessManager {
     const current = [...this.instances.keys()];
     const next = moveInProject(
       current,
-      (id) => this.instances.get(id)?.cwd,
+      this.projectOfId,
       dragId,
       targetId,
       placeBefore
@@ -821,7 +828,7 @@ export class ProcessManager {
     const current = [...this.instances.keys()];
     const next = moveProjectInOrder(
       current,
-      (id) => this.instances.get(id)?.cwd,
+      this.projectOfId,
       dragCwd,
       targetCwd,
       placeBefore
@@ -885,12 +892,49 @@ export class ProcessManager {
   // folder no contact has yet, where the builder looks first (epic projects, Story
   // B4; before grouping it was always the top, asked for on 2026-11-10). Duplicates
   // and forks too. The Map's insertion order is the stored order, so this rebuilds it.
+  // Each folder's main worktree, or null for one that isn't a linked worktree (see
+  // git-worktree.ts). Read once per folder, and again when a session starts there.
+  private worktreeMains = new Map<string, string | null>();
+  // Each folder's real path, to match git's paths with the contacts' (contactSpelling).
+  // A folder macOS asks about keeps its own path: nothing is looked up inside it.
+  private realPaths = new Map<string, string>();
+
+  private realOf = (folder: string): string => {
+    const known = this.realPaths.get(folder);
+    if (known !== undefined) return known;
+    let real = folder;
+    if (!insidePrivacyProtected(folder, os.homedir())) {
+      try {
+        real = fs.realpathSync(folder);
+      } catch {
+        // Gone or unreadable: compared as written.
+      }
+    }
+    this.realPaths.set(folder, real);
+    return real;
+  };
+
+  private projectCwdOf(cwd: string): string | undefined {
+    if (!this.worktreeMains.has(cwd)) this.worktreeMains.set(cwd, mainWorktreeOf(cwd, os.homedir()));
+    const main = this.worktreeMains.get(cwd);
+    if (!main) return undefined;
+    const cwds = [...this.instances.values()].map((i) => i.cwd);
+    return contactSpelling(main, cwds, this.realOf);
+  }
+
+  // The project a contact is in, for the stored order's project moves: its folder,
+  // or its repository's main folder for a worktree.
+  private projectOfId = (id: string): string | undefined => {
+    const instance = this.instances.get(id);
+    return instance && (this.projectCwdOf(instance.cwd) ?? instance.cwd);
+  };
+
   private addAtTopOfProject(instance: ManagedInstance) {
     const entries = [...this.instances];
     const at = newContactIndex(
       entries.map(([id]) => id),
-      (id) => this.instances.get(id)?.cwd,
-      instance.cwd
+      this.projectOfId,
+      this.projectCwdOf(instance.cwd) ?? instance.cwd
     );
     entries.splice(at, 0, [instance.id, instance]);
     this.instances = new Map(entries);
@@ -913,7 +957,7 @@ export class ProcessManager {
   // At the top of its project. Refuses a folder no contact has, since the header
   // it came from has gone.
   newSessionInProject(cwd: string, backend: BackendName): InstanceInfo {
-    if (![...this.instances.values()].some((i) => i.cwd === cwd)) {
+    if (![...this.instances.keys()].some((id) => this.projectOfId(id) === cwd)) {
       throw new Error("That project is no longer in the list.");
     }
     const id = crypto.randomUUID();
@@ -1040,6 +1084,9 @@ export class ProcessManager {
     backendName: BackendName,
     session: SessionStart
   ): ManagedInstance {
+    // A start looks again: the folder may have become a worktree, or stopped being one.
+    this.worktreeMains.delete(cwd);
+    this.realPaths.delete(cwd);
     const cols = SPAWN_COLS;
     const rows = SPAWN_ROWS;
 
@@ -1600,7 +1647,7 @@ export class ProcessManager {
     // (orderAfterRemove). The Map's insertion order is the stored order.
     const order = orderAfterRemove(
       [...this.instances.keys()],
-      (key) => this.instances.get(key)?.cwd,
+      this.projectOfId,
       id
     );
     const rebuilt = new Map<string, ManagedInstance>();
@@ -1901,6 +1948,7 @@ export class ProcessManager {
     return {
       id: instance.id,
       cwd: instance.cwd,
+      projectCwd: this.projectCwdOf(instance.cwd),
       alias: instance.alias,
       status: instance.status,
       startedAt: instance.startedAt,

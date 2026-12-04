@@ -175,6 +175,9 @@ export const NOTE_MAX_LENGTH = 2000;
 export interface Instance {
   id: string;
   cwd: string;
+  // The repository's main folder when `cwd` is a linked git worktree: the project
+  // the sidebar groups it under (epic projects, PRD v1.3). Derived by main, never saved.
+  projectCwd?: string;
   alias?: string;
   status: "running" | "stopped";
   startedAt: number;

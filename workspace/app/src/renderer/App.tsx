@@ -14,7 +14,7 @@ import { NoteDialog } from "./components/NoteDialog";
 import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
-import { newContactIndex, orderAfterRemove, projectGroups } from "../shared/projectGroups";
+import { newContactIndex, orderAfterRemove, projectGroups, projectOf } from "../shared/projectGroups";
 import {
   focusStillWanted,
   foldForSelect,
@@ -98,8 +98,12 @@ function focusTerminalSoon(id: string) {
 // project, or the top of the list for a folder with none. `instances` is the stored
 // order, so the two stay in step without asking main for the whole list.
 function withNewContact(list: Instance[], added: Instance): Instance[] {
-  const cwdOf = new Map(list.map((i) => [i.id, i.cwd]));
-  const at = newContactIndex(list.map((i) => i.id), (id) => cwdOf.get(id), added.cwd);
+  const projectById = new Map(list.map((i) => [i.id, projectOf(i)]));
+  const at = newContactIndex(
+    list.map((i) => i.id),
+    (id) => projectById.get(id),
+    projectOf(added)
+  );
   return [...list.slice(0, at), added, ...list.slice(at)];
 }
 
@@ -817,7 +821,14 @@ export function App() {
       // Its project keeps its place, in the order main now stores (orderAfterRemove).
       setInstances((prev) => {
         const byId = new Map(prev.map((inst) => [inst.id, inst]));
-        const order = orderAfterRemove(prev.map((inst) => inst.id), (key) => byId.get(key)?.cwd, id);
+        const order = orderAfterRemove(
+          prev.map((inst) => inst.id),
+          (key) => {
+            const inst = byId.get(key);
+            return inst && projectOf(inst);
+          },
+          id
+        );
         return order.flatMap((key) => byId.get(key) ?? []);
       });
       setExpandedByInstance((prev) => {

@@ -7,7 +7,8 @@
 // There is still one stored order, the list in contacts.json. Projects, their order and
 // the two sections are all read from it, so nothing migrates and the phone's flat list
 // (aliveFirst) keeps working off the same order. A project is the exact `cwd` of its
-// contacts, and its place is the place of its first contact.
+// contacts, or for a contact in a linked git worktree its repository's main folder
+// (`projectCwd`, PRD v1.3): projectOf. Its place is the place of its first contact.
 //
 // API
 //
@@ -42,6 +43,7 @@
 //     The stored order without removedId, its project keeping its place: a project's
 //     first contact removed, the project's next one takes its slot.
 //
+//   projectOf(item): string      The project a contact is in: projectCwd, else cwd.
 //   projectName(cwd): string     The folder's last part, the header's name.
 //   EMPTY_FOLD                   The fold state before the builder folds anything.
 
@@ -67,6 +69,8 @@ export const EMPTY_FOLD: FoldState = {
 export interface GroupInput {
   id: string;
   cwd: string;
+  /** The repository's main folder when `cwd` is a linked git worktree. */
+  projectCwd?: string;
   status: "running" | "stopped";
   working?: boolean;
 }
@@ -115,6 +119,12 @@ export interface GroupedList<T extends GroupInput> {
 }
 
 /** A folder's last part: "/x/shop" and "/x/shop/" both give "shop". */
+/** The project a contact is in: its repository's main folder for a worktree, else its
+ *  own folder. What callers of the `cwdOf` functions below pass as the project. */
+export function projectOf(item: { cwd: string; projectCwd?: string }): string {
+  return item.projectCwd ?? item.cwd;
+}
+
 export function projectName(cwd: string): string {
   return cwd.split("/").filter((part) => part !== "").at(-1) ?? cwd;
 }
@@ -145,14 +155,15 @@ export function projectGroups<T extends GroupInput>(
   // A Map keeps insertion order, so each project lands where its first contact is.
   const byCwd = new Map<string, T[]>();
   for (const item of items) {
-    const list = byCwd.get(item.cwd);
+    const project = projectOf(item);
+    const list = byCwd.get(project);
     if (list) list.push(item);
-    else byCwd.set(item.cwd, [item]);
+    else byCwd.set(project, [item]);
   }
 
   const isRunning = (s: T) => s.status === "running";
   const selected = items.find((s) => s.id === selectedId);
-  const selectedProject = selected ? byCwd.get(selected.cwd) : undefined;
+  const selectedProject = selected ? byCwd.get(projectOf(selected)) : undefined;
   const stoppedProjectsOpen = fold.stoppedProjectsOpen;
 
   const folded = new Set(fold.folded);
@@ -234,14 +245,15 @@ export function revealSession(
 ): FoldState {
   const session = items.find((s) => s.id === id);
   if (!session) return fold;
-  const project = items.filter((s) => s.cwd === session.cwd);
-  const unfold = project.length > 1 && fold.folded.includes(session.cwd);
+  const cwd = projectOf(session);
+  const project = items.filter((s) => projectOf(s) === cwd);
+  const unfold = project.length > 1 && fold.folded.includes(cwd);
   const openSection =
     !fold.stoppedProjectsOpen && !project.some((s) => s.status === "running");
   if (!unfold && !openSection) return fold;
   return {
     ...fold,
-    folded: unfold ? fold.folded.filter((cwd) => cwd !== session.cwd) : fold.folded,
+    folded: unfold ? fold.folded.filter((folder) => folder !== cwd) : fold.folded,
     stoppedProjectsOpen: fold.stoppedProjectsOpen || openSection,
   };
 }

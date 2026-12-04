@@ -26,6 +26,7 @@ import {
   showStoppedTitle,
   soloProjectLine,
   stoppedProjectsTitle,
+  worktreeTag,
   toggleProjectFold,
   toggleStoppedProjects,
   unfoldAll,
@@ -33,7 +34,12 @@ import {
 } from "./projectRows";
 import type { FoldChange } from "../hooks/useSidebarFold";
 import type { SelectSource } from "./sessionJump";
-import { projectName, type GroupedList, type ProjectGroup } from "../../shared/projectGroups";
+import {
+  projectName,
+  projectOf,
+  type GroupedList,
+  type ProjectGroup,
+} from "../../shared/projectGroups";
 import type {
   BackendAvailability,
   BackendName,
@@ -282,7 +288,8 @@ export function ContactList({
   }
 
   const storedIds = instances.map((i) => i.id);
-  const cwdById = new Map(instances.map((i) => [i.id, i.cwd]));
+  // Each contact's project: its folder, or its repository's main folder for a worktree.
+  const cwdById = new Map(instances.map((i) => [i.id, projectOf(i)]));
   const cwdOf = (id: string) => cwdById.get(id);
   const sectionCwds = (section: Section) =>
     (section === "running" ? grouped.running : grouped.stopped).map((g) => g.cwd);
@@ -290,7 +297,7 @@ export function ContactList({
   const headerCwds = [...grouped.running, ...grouped.stopped]
     .filter((g) => g.hasHeader)
     .map((g) => g.cwd);
-  const projectOf = (cwd: string) =>
+  const groupAt = (cwd: string) =>
     [...grouped.running, ...grouped.stopped].find((g) => g.cwd === cwd);
 
   const openMenu = (menu: Menu, withNewSessions: boolean) => {
@@ -386,12 +393,23 @@ export function ContactList({
     const label =
       kind === "member" ? memberRowName(inst) : { text: inst.name, placeholder: false };
     const projectLine = kind === "solo" ? soloProjectLine(inst) : null;
+    // In a git worktree: its folder, small and grey after the name (PRD v1.3, B1).
+    // Inside the name's own line, so the ellipsis eats the tag before the name.
+    const tag = worktreeTag(inst, label.text);
+    const tagEl = tag && (
+      <span className="row-worktree" title={`In the git worktree ${inst.cwd}`}>
+        ⑂ {tag}
+      </span>
+    );
     const nameClass = `contact-name${label.placeholder ? " row-default" : ""}`;
     const nameEl =
       kind === "solo" && label.text === projectName(inst.cwd) ? (
         <ProjectName parts={splitName(label.text)} className={nameClass} />
       ) : (
-        <span className={nameClass}>{label.text}</span>
+        <span className={nameClass}>
+          {label.text}
+          {tagEl}
+        </span>
       );
     return (
       <div
@@ -414,7 +432,7 @@ export function ContactList({
           if (!name || !isCut(name)) return;
           const row = e.currentTarget.getBoundingClientRect();
           setNameTip({
-            text: label.text,
+            text: tag ? `${label.text}  ⑂ ${tag}` : label.text,
             left: row.right,
             top: row.top + row.height / 2,
           });
@@ -431,7 +449,7 @@ export function ContactList({
         }
         onDragStart={(e) =>
           kind === "solo"
-            ? startDrag(e, { kind: "project", cwd: inst.cwd, section }, inst.cwd)
+            ? startDrag(e, { kind: "project", cwd: projectOf(inst), section }, projectOf(inst))
             : startDrag(e, { kind: "session", id: inst.id }, inst.id)
         }
         onDragOver={(e) => {
@@ -439,7 +457,8 @@ export function ContactList({
           // dropped among stopped ones would go back up at once. Main refuses a
           // drop in another project anyway. A project drag goes on to the wrapper.
           if (!draggedSession || draggedSession.id === inst.id) return;
-          if (inst.cwd !== draggedSession.cwd || inst.status !== draggedSession.status) return;
+          if (projectOf(inst) !== projectOf(draggedSession)) return;
+          if (inst.status !== draggedSession.status) return;
           e.stopPropagation();
           overDrop(e, inst.id, dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect()));
         }}
@@ -680,10 +699,10 @@ export function ContactList({
     }
     if (!contextInstance) return [];
     const id = menu.instanceId;
-    const project = projectOf(contextInstance.cwd);
+    const project = groupAt(projectOf(contextInstance));
     const solo = project !== undefined && !project.hasHeader;
     const inProject = solo
-      ? newSessionItems(contextInstance.cwd, project.name).map((item, i) =>
+      ? newSessionItems(project.cwd, project.name).map((item, i) =>
           i === 0 ? { ...item, separatorBefore: true } : item
         )
       : [];

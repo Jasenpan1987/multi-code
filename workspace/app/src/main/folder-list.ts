@@ -34,6 +34,11 @@ export function isPrivacyProtected(full: string, home: string): boolean {
   return PRIVACY_PROTECTED.inHome.some((rel) => full === join(root, rel));
 }
 
+// Whether `full` is, or is inside, a folder macOS asks about (by the path as given).
+export function insidePrivacyProtected(full: string, home: string): boolean {
+  return protectedRootOf(full, (p) => isPrivacyProtected(p, home)) !== null;
+}
+
 // The folder macOS asks about that `full` is or is inside, or null.
 function protectedRootOf(full: string, guarded: (path: string) => boolean): string | null {
   for (let at = full; ; at = dirname(at)) {

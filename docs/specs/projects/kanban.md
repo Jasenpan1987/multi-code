@@ -301,7 +301,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1412: one avatar size
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** B2 (v1.3)
 - **Description:** A one-session row uses the small avatar, as rows under a header do.
 - **Acceptance:** all avatars one size; a one-session row stays at most 44 px.
@@ -309,7 +309,7 @@ a `+` per project, and the keys working across projects.
 
 ### T-1413: worktree sessions under their main project
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** B1 (v1.3)
 - **Description:** Main reads a session folder's `.git` file to find the main working
   tree (gitdir, then commondir); `Instance.projectCwd` carries it, derived and never
@@ -366,3 +366,8 @@ a `+` per project, and the keys working across projects.
 
 - 2026-12-05: PRD v1.3, the builder's calls: worktree sessions under their main project
   (T-1413), one avatar size (T-1412).
+- 2026-12-05: T-1412 done (all avatars small; a one-session row is 41 px). T-1413 done:
+  `git-worktree.ts` finds a worktree's main folder from its `.git` and `commondir`, never
+  inside a folder macOS asks about; a main folder git names by its real path takes the
+  contact's spelling (`/tmp` and `/private/tmp`); the tag sits at the end of the name's
+  line, so the ellipsis cuts it before the name. Checked live with real worktrees.

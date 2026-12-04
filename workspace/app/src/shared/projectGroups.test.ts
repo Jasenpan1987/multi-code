@@ -15,6 +15,7 @@ import {
   orderAfterRemove,
   projectGroups,
   projectName,
+  projectOf,
   revealSession,
   type FoldState,
   type GroupInput,
@@ -938,5 +939,39 @@ describe("orderAfterRemove", () => {
     expect(names(list.running)).toEqual(RUNNING_PROJECTS);
     expect(names(list.stopped)).toEqual(STOPPED_PROJECTS);
     expect(ids(project(list.running, "admin-portal").sessions)).toEqual(["s5", "s6", "s7"]);
+  });
+});
+
+describe("sessions in a git worktree", () => {
+  const W = "/w";
+  const items: Row[] = [
+    { id: "a", cwd: `${W}/shop`, status: "running" },
+    { id: "wt", cwd: `${W}/shop/.claude/worktrees/auth`, projectCwd: `${W}/shop`, status: "running" },
+    { id: "b", cwd: `${W}/blog`, status: "running" },
+    { id: "side", cwd: `${W}/shop-fix`, projectCwd: `${W}/shop`, status: "stopped" },
+  ];
+
+  it("sit under their repository's main project, named after the main folder", () => {
+    const list = projectGroups(items, new Map(), EMPTY_FOLD, null);
+    expect(list.running.map((g) => [g.cwd, g.name, g.sessions.map((s) => s.id)])).toEqual([
+      [`${W}/shop`, "shop", ["a", "wt", "side"]],
+      [`${W}/blog`, "blog", ["b"]],
+    ]);
+    expect(projectOf(items[1])).toBe(`${W}/shop`);
+    expect(projectOf(items[0])).toBe(`${W}/shop`);
+  });
+
+  it("make a project of their own main folder when nothing runs in the main folder", () => {
+    const only = [items[1], items[2]];
+    const list = projectGroups(only, new Map(), EMPTY_FOLD, null);
+    expect(list.running.map((g) => [g.cwd, g.name, g.hasHeader])).toEqual([
+      [`${W}/shop`, "shop", false],
+      [`${W}/blog`, "blog", false],
+    ]);
+  });
+
+  it("are revealed by unfolding their main project", () => {
+    const fold: FoldState = { ...EMPTY_FOLD, folded: [`${W}/shop`] };
+    expect(revealSession(fold, items, "wt").folded).toEqual([]);
   });
 });

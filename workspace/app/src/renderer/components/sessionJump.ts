@@ -7,7 +7,12 @@
 // session that lands in a folded project. The fold the builder chose otherwise
 // stands: a folded header that holds the selected session only marks it.
 
-import { revealSession, type FoldState, type GroupInput } from "../../shared/projectGroups";
+import {
+  projectOf,
+  revealSession,
+  type FoldState,
+  type GroupInput,
+} from "../../shared/projectGroups";
 
 export type SelectSource =
   | "row"
@@ -81,8 +86,9 @@ export function revealAgain(
 ): FoldState {
   const session = items.find((s) => s.id === id);
   if (!session) return now;
-  const foldedIt = !since.folded.includes(session.cwd) && now.folded.includes(session.cwd);
-  const inStopped = !items.some((s) => s.cwd === session.cwd && s.status === "running");
+  const project = projectOf(session);
+  const foldedIt = !since.folded.includes(project) && now.folded.includes(project);
+  const inStopped = !items.some((s) => projectOf(s) === project && s.status === "running");
   const closedIt = since.stoppedProjectsOpen && !now.stoppedProjectsOpen && inStopped;
   if (foldedIt || closedIt) return now;
   return foldForSelect(now, items, id, source);

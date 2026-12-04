@@ -6,6 +6,7 @@
 import {
   moveProjectInOrder,
   projectName,
+  projectOf,
   type FoldState,
   type GroupInput,
   type ProjectGroup,
@@ -49,12 +50,30 @@ export function memberRowName(session: {
 }
 
 /**
- * The small line under a one-session project's row: the project's name, or null when
- * it is the session's name already.
+ * The small line under a one-session project's row: the project's name (the main
+ * folder's, for a session in a worktree), or null when it is the session's name already.
  */
-export function soloProjectLine(session: { name: string; cwd: string }): string | null {
-  const project = projectName(session.cwd);
+export function soloProjectLine(session: {
+  name: string;
+  cwd: string;
+  projectCwd?: string;
+}): string | null {
+  const project = projectName(projectOf(session));
   return project === session.name ? null : project;
+}
+
+/**
+ * The small grey tag after the name of a row in a git worktree (PRD v1.3, B1): the
+ * worktree's folder name, drawn as "⑂ name". Null outside a worktree, and when the
+ * row reads (`shown`) that folder's name already.
+ */
+export function worktreeTag(
+  session: { cwd: string; projectCwd?: string },
+  shown: string
+): string | null {
+  if (!session.projectCwd) return null;
+  const folder = projectName(session.cwd);
+  return folder === shown ? null : folder;
 }
 
 /**

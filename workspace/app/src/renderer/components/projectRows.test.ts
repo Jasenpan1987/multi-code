@@ -7,6 +7,7 @@ import {
 } from "../../shared/projectGroups";
 import {
   NEW_SESSION,
+  worktreeTag,
   projectNameSplitter,
   foldAllOthers,
   hiddenUnread,
@@ -307,5 +308,29 @@ describe("projectNameSplitter", () => {
     const twins = projectNameSplitter(["shop-", "shop-api"]);
     expect(twins("shop-")).toEqual({ shared: "", own: "shop-" });
     expect(twins("shop-api")).toEqual({ shared: "shop-", own: "api" });
+  });
+});
+
+describe("worktreeTag and soloProjectLine in a worktree", () => {
+  const wt = {
+    name: "auth fix",
+    cwd: "/w/shop/.claude/worktrees/auth",
+    projectCwd: "/w/shop",
+  };
+
+  it("names the worktree's folder for a session in one", () => {
+    expect(worktreeTag(wt, "auth fix")).toBe("auth");
+    expect(worktreeTag({ cwd: "/w/shop-fix", projectCwd: "/w/shop" }, "x")).toBe("shop-fix");
+    // Never renamed, under a header: the row reads its first message.
+    expect(worktreeTag(wt, "fix the login")).toBe("auth");
+  });
+
+  it("is null outside a worktree, and when the row reads that folder's name already", () => {
+    expect(worktreeTag({ cwd: "/w/shop" }, "shop")).toBeNull();
+    expect(worktreeTag(wt, "auth")).toBeNull();
+  });
+
+  it("gives a one-session row its main project's name", () => {
+    expect(soloProjectLine(wt)).toBe("shop");
   });
 });

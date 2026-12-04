@@ -822,6 +822,16 @@ body,
   min-width: 0;
 }
 
+/* A row in a git worktree: the worktree's folder at the end of the name's line,
+   small and grey (PRD v1.3). At the end, so the name's ellipsis cuts it first. */
+.row-worktree {
+  margin-left: 6px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: normal;
+  opacity: 0.6;
+}
+
 .row-project {
   font-size: 10px;
   font-weight: normal;
