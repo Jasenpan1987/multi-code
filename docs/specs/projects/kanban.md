@@ -371,3 +371,6 @@ a `+` per project, and the keys working across projects.
   inside a folder macOS asks about; a main folder git names by its real path takes the
   contact's spelling (`/tmp` and `/private/tmp`); the tag sits at the end of the name's
   line, so the ellipsis cuts it before the name. Checked live with real worktrees.
+- 2026-12-05: GPT review of T-1412/T-1413, 3 rounds: no lookup through a link into a
+  protected folder, the protected check ignores case, projectCwd refreshed, "⑂" alone for a
+  row named after its worktree, tests isolated from the developer's git settings.
