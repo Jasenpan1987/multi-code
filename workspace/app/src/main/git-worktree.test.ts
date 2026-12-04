@@ -20,8 +20,14 @@ const realFs = {
 
 let root: string;
 let home: string;
+// Neither the machine's nor the developer's git settings (commit signing, hooks):
+// only what the tests pass.
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, stdio: "ignore", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
+  execFileSync("git", args, {
+    cwd,
+    stdio: "ignore",
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull },
+  });
 
 function repo(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
