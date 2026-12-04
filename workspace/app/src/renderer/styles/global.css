@@ -747,7 +747,8 @@ body,
 
 /* A project's rows: indented under the header, 35px with a 24px avatar. The
    mascots scale by whole pixels per art pixel (Clawd 2, OpenCode's mark 4; 3 and 6
-   at full size), so they stay crisp. */
+   at full size), so they stay crisp. A one-session row has the same small avatar, so
+   every avatar in the sidebar is one size (PRD v1.3). */
 .group-body .contact-item {
   padding: 5px 12px 5px 20px;
   gap: 8px;
@@ -757,30 +758,28 @@ body,
   padding-left: 17px;
 }
 
-.group-body .avatar {
+.group-body .avatar,
+.group-solo .avatar {
   width: 24px;
   height: 24px;
 }
 
-.group-body .mascot-clawd {
+.group-body .mascot-clawd,
+.group-solo .mascot-clawd {
   width: 22px;
   height: 16px;
 }
 
-.group-body .mascot-opencode {
+.group-body .mascot-opencode,
+.group-solo .mascot-opencode {
   width: 16px;
   height: 20px;
 }
 
-/* A one-session project's row: two lines of text beside a full-size mascot, 43px.
-   The avatar box is as tall as the tallest mascot (OpenCode's, 30px). */
+/* A one-session project's row: two lines of text beside the small mascot. */
 .group-solo .contact-item {
   padding-top: 6px;
   padding-bottom: 6px;
-}
-
-.group-solo .avatar {
-  height: 30px;
 }
 
 /* "Stopped projects (N)", at the bottom; its unread total shows while it is shut. */
