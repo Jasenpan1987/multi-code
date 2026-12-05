@@ -33,7 +33,7 @@ graph TD
 
 ### T-1501: Full-size avatars in every row
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 1
 - **Description:** In `workspace/app/src/renderer/styles/global.css`, rows under a project
   header (`.group-body`) and one-session rows (`.group-solo`) use the small 24 px avatar
@@ -47,7 +47,7 @@ graph TD
 
 ### T-1502: A pencil only where it edits; a footnote mark for a row's note
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 2
 - **Description:** The pencil `✎` appears in five places (`App.tsx` header button,
   `NoteBars.tsx` "Your note" and "Notes you left", `ContactList.tsx` the row mark and the
@@ -62,7 +62,7 @@ graph TD
 
 ### T-1503: Copy from a Claude classic terminal without the screen's line breaks
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 3
 - **Description:** Claude Code's classic view writes each screen row as its own line, so
   xterm's selection copies a newline wherever a long line wrapped. Add a pure function (new
@@ -137,7 +137,7 @@ graph TD
 
 ### T-1507: QA in a dev build
 - **Type:** qa
-- **Status:** backlog
+- **Status:** ready
 - **Story:** all
 - **Description:** OMT qa over every acceptance criterion of the PRD in an isolated dev
   build (fake HOME, stand-in CLIs, own user-data-dir), light, dark and sepia, screenshots;
@@ -174,3 +174,9 @@ graph TD
   ending, or a failed start), and the sidebar's launch fold reads the list after the restore.
   Each had a GPT review. Not checked live: an OpenCode restore (unit-tested; the real service
   was left alone) and the box with no window (unchanged).
+- 2026-12-05: T-1501..T-1503 done and merged (cbdc713). Every avatar full size (rows 41 and
+  43 px); the pencil only on "Note ✎" / "Edit note ✎", mirrored so its tip points left; a
+  raised `*` marks a row's note; copying from Claude's classic view joins the rows it broke
+  (`wrappedCopy.ts`), keeping blank lines, list items, tables, the input box, quotes, diff
+  lines and rows drawn at an older width. Each had a GPT review (T-1503 two). A third copy
+  limit found (G-1308). T-1507 QA is next.

@@ -18,3 +18,4 @@ Raised with the PRD on 2026-12-05 (`docs/timeline/2026-12-05_rough-edges.md`).
 | G-1301 | The row's footnote-style mark: which mark? | Story 2 | ⚠️ Assumption: a small raised mark in the note colour. | assumed |
 | G-1302 | Copy: accept that two real lines can join when the first fills its row? | Story 3 | ⚠️ Assumption: yes, as the price of joining wrapped sentences. | assumed |
 | G-1303 | Restore after a crash or a Mac restart too, not only after Quit? | Story 5 | ⚠️ Assumption: yes; it loses nothing. | assumed |
+| G-1308 | Copy: when a long word's last part exactly fills its row, the next word is joined with no space (widths alone can't tell). Accept? | Story 3 | ⚠️ Assumption: yes, about 1 in 50 long words. | assumed |
