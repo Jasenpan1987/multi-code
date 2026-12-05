@@ -21,7 +21,8 @@
 - **Context 用量一眼可见** — 每一行联系人都显示这个会话的 context 窗口用了百分之多少(不到 10% 时保留一位小数,跟 Claude Code 自己的状态栏一样),用量一半以内是绿色,再往上渐变成黄色、红色。鼠标悬停能看到精确 token 数、模型和统计时间。窗口大小确定不了的时候只显示 token 数,不瞎猜百分比。已停止的会话也显示最后一次的用量
 - **跟得上 `/clear`、`/new` 和 `/compact`** — 运行中的 CLI 切到另一个 session 时(`/clear`、`/new`,OpenCode 还包括 `/sessions` 和它的标签页),Multi-Code 会跟过去,context 用量、通知和手机上看到的都是当前那个 session。OpenCode 在 `/new` 之后停在首页时,这一行不显示数字。压缩之后,Claude Code 显示它自己记录的压缩后的数字,OpenCode 等下一次回复再显示,不会继续显示压缩前的数字
 - **OpenCode 自己的标签页** — OpenCode 2 的标签栏在 Multi-Code 里照常显示,跟在终端里一样,按你自己的 `cli.json` 设置。用鼠标点标签切换:在 Multi-Code 的终端里 `Ctrl+Tab` 传不到 OpenCode。OpenCode 按项目目录保存标签,所以同一个项目上的两个 OpenCode 联系人会看到彼此的 session;在一个联系人里点开另一个的标签,两个终端就显示同一个 session,两边都会为它提醒
-- **持久化** — 实例列表(含每个实例的后端)存盘,重启后恢复
+- **持久化** — 实例列表(含每个实例的后端)存盘,重启后恢复。Multi-Code 停下时还开着的 session,下次打开会自己重新启动,Claude Code 和 OpenCode 都一样
+- **退出一次就好,只在必要时问** — 只有 session 真的在跑一轮时退出才会问你(鼠标移过、切换窗口都不算),而且问题作为一张 sheet 挂在 Multi-Code 窗口上,窗口在哪个屏幕它就在哪儿。再按一次 Cmd+Q 会把它带到前面。窗口的红叉只关窗口,和 Mac 上其他 app 一样;点 Dock 图标就回来
 - **按项目分组** — 侧边栏把 session 按项目文件夹分组。点项目标题可以折起来;折起后标题上显示里面有几个 session、未读总数,有 session 在干活时还有一个小圆点。只有一个 session 的项目就是一行,session 名和文件夹名不一样时,文件夹名写在下面一行。很多文件夹开头都一样时(比如 `acme-corp-admin-…`),先缩掉大家共有的开头,所以标题还是分得清。项目里运行中的 session 排在前面,停着的收在标题上的 **N stopped** 里;一个都没在跑的项目放在最下面的 **Stopped projects** 里。开在 git worktree 里的 session(Claude Code 的 `--worktree`,或者 `git worktree add`)归到它的仓库那个项目下,行尾写着 `⑂ <worktree>`。没改过名的 session 显示它的第一句话。鼠标移到标题上会出现 **+**,不用开对话框就能在这个项目里再开一个 session;右键标题可以折起其他项目,或者用 VS Code 打开。标题和行都能拖动排序,顺序和折叠状态重启后都还在
 - **改名、复制、删除** — 右键联系人,可以改它在列表里显示的名字(留空就回到文件夹名),可以复制它,也可以删掉它。**Duplicate…** 会问你要哪一种:**Fork this session** 新建一个联系人,对话从当前这个会话复制过来(Claude Code 用它自己的 `--fork-session`;OpenCode 用它后台服务的 fork);**New session** 开一个全新的会话;**New session with OpenCode**(或 **with Claude Code**)用另一个工具打开同一个项目。原来的会话不受影响。删除会先弹框确认,默认选中 Cancel,按 Enter 不会误删。每个联系人记住并恢复自己的会话
 - **给自己留言** — 右键联系人 → **Leave a note…**,或者点页面顶上的 **✎ Note**,写下接下来在这里要做什么("明天继续做退款流程")。留言会一直挂在这个联系人上,直到你点 **Got it**:名字后面有个 ✎,终端上方有一条显示留言和写下的时间,侧边栏顶上的 **N notes** 可以挨个跳过去。每次打开 Multi-Code,顶上会弹一条,列出你留过言的会话。留言只给你自己看,不会发给 agent,也不会发到手机
@@ -461,7 +462,7 @@ Multi-Code 自己存的东西都在 Electron 的 userData 目录里。macOS 上�
 - `remote-push.json`:Mac 给通知签名用的 Web Push 密钥;`0600`,生成一次后一直保留。丢了会重新生成一对,每台手机下次打开 App 时重新订阅
 - `alert-settings.json`、`alert-hook.curl`:每个 Claude 实例的 `--settings`(只有提醒 hooks)和存 `/alert` token 的 curl 配置;`0600`,退出时删除
 - `opencode/tui/tui.js`、`opencode/alert.json`:Multi-Code 启动的每个 OpenCode 终端加载的只上报插件,以及它读取的 `/alert` 地址和 token;`0600`,退出时删除
-- App 重启后自动恢复联系人列表(状态都是 stopped,需手动启动)
+- App 重启后自动恢复联系人列表;Multi-Code 停下时(退出、崩溃或者 Mac 重启)还开着的 session 会自己重新启动,接着它自己的对话,不会给它发任何东西。你停掉的、删掉的,或者自己结束的 session 保持停止(`contacts.json` 里的 `open` 标记哪些要启动)
 - Session 内容由后端 CLI 自己管(Claude Code 在 `~/.claude/`,OpenCode 在 `~/.local/share/opencode/`),Multi-Code 不存任何对话内容,也从不往这些目录里写。对话记录和 context 用量是只读地从 OpenCode 2 的数据库里读的
 
 ## 工作原理
