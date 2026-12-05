@@ -745,10 +745,10 @@ body,
   box-shadow: inset 3px 0 0 #2d5a8a;
 }
 
-/* A project's rows: indented under the header, 35px with a 24px avatar. The
-   mascots scale by whole pixels per art pixel (Clawd 2, OpenCode's mark 4; 3 and 6
-   at full size), so they stay crisp. A one-session row has the same small avatar, so
-   every avatar in the sidebar is one size (PRD v1.3). */
+/* A project's rows: indented under the header, 41px. Every avatar is the full-size
+   mascot (Clawd 3px per art pixel, OpenCode's mark 6; Avatar.tsx), in a box as tall
+   as the tallest of them (OpenCode's, 30px) rather than the base 36px, so the rows
+   stay compact (rough-edges Story 1). */
 .group-body .contact-item {
   padding: 5px 12px 5px 20px;
   gap: 8px;
@@ -760,23 +760,10 @@ body,
 
 .group-body .avatar,
 .group-solo .avatar {
-  width: 24px;
-  height: 24px;
+  height: 30px;
 }
 
-.group-body .mascot-clawd,
-.group-solo .mascot-clawd {
-  width: 22px;
-  height: 16px;
-}
-
-.group-body .mascot-opencode,
-.group-solo .mascot-opencode {
-  width: 16px;
-  height: 20px;
-}
-
-/* A one-session project's row: two lines of text beside the small mascot. */
+/* A one-session project's row: two lines of text beside the mascot, 43px. */
 .group-solo .contact-item {
   padding-top: 6px;
   padding-bottom: 6px;
