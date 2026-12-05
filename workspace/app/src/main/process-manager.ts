@@ -739,11 +739,13 @@ export class ProcessManager {
   // keys at the desk, the compose box, a paired phone. Any of them means the
   // session's pending event has been dealt with, a needs-you included: the CLI
   // reports nothing at all when a dialog is denied (fixtures permission-denied-no,
-  // permission-denied-esc), so the keystroke is the only sign. Focus reports alone
-  // don't count; see carriesInput.
+  // permission-denied-esc), so the keystroke is the only sign. Focus and mouse
+  // motion reports alone don't count, for that nor for the run state: an idle
+  // session the pointer crossed is still idle, and a quit doesn't ask about it
+  // (rough-edges Story 4). See carriesInput.
   private noteWrite(instance: ManagedInstance, data: string) {
-    instance.runState.onWrite();
     if (carriesInput(data)) {
+      instance.runState.onWrite();
       this.clearSecretaryEvent(instance);
       instance.inputWrites = (instance.inputWrites ?? 0) + 1;
     }
