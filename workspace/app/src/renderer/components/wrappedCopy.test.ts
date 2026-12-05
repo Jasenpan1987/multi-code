@@ -260,6 +260,25 @@ describe("copyText", () => {
     );
   });
 
+  it("reads a wide character under a word as its going on only from a row that can continue it", () => {
+    // The row below starts a block of its own: the word ends on the second row.
+    const rows = [
+      row("⏺ Please look at the file called xxxquux", 0, 40),
+      row("  " + "x".repeat(36), 0, 40),
+      { ...row("界 is separate", 0, 40), outside: true },
+    ];
+    expect(copyText(rows, 40, 0, 40)).toBe("⏺ Please look at the file called xxxquux" + "x".repeat(36));
+  });
+
+  it("keeps the space before a Chinese run after a word that ends in a wide character at the edge", () => {
+    const rows = [
+      "⏺ Please look at the file called now x界",
+      "  " + "漢".repeat(18),
+      "  " + "漢".repeat(3),
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(rows, 40, 0, 40)).toBe("⏺ Please look at the file called now x界 " + "漢".repeat(21));
+  });
+
   it("reads the row after one ending at the edge as one column narrower", () => {
     // "hhh" would have fit on the second row at the full width.
     const rows = [

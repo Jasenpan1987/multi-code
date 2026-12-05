@@ -156,18 +156,25 @@ type Gap = "" | " " | "\n";
  * (a word the edge cut), a space (a line wrapped between two words) or a line break.
  * `edge` is where a full row `a` ends; `c` is the row under `b`, if known.
  */
-function breakBetween(a: Shape, b: Shape, edge: number, c: Shape | undefined): Gap {
+// Row `b` starts something new rather than going on from row `a`.
+function startsAnew(a: Shape, b: Shape): boolean {
   // Blank rows, and a row back at the left edge, start something new.
-  if (a.blank || b.blank || b.indent === 0) return "\n";
-  if (a.boxed || b.boxed) return "\n";
-  if (BORDER.test(a.last) || BORDER.test(b.first) || MARKER.test(b.lead)) return "\n";
+  if (a.blank || b.blank || b.indent === 0) return true;
+  if (a.boxed || b.boxed) return true;
+  return BORDER.test(a.last) || BORDER.test(b.first) || MARKER.test(b.lead);
+}
+
+function breakBetween(a: Shape, b: Shape, edge: number, c: Shape | undefined): Gap {
+  if (startsAnew(a, b)) return "\n";
   const atEdge = a.end >= edge;
   if (atEdge || (a.end === edge - 1 && b.firstWide)) {
     // A word ended at the edge and the next, too long for a row, was cut a column
-    // short, or two when a wide character didn't fit in the last one. Not between two
-    // wide characters: Chinese runs on without spaces.
-    const cutShort = b.end === b.edge - 1 || (b.end === b.edge - 2 && c?.firstWide === true);
-    if (atEdge && b.oneWord && cutShort && !(a.lastWide && b.firstWide)) return " ";
+    // short (not between two wide characters: Chinese runs on without spaces), or
+    // two when a wide character from the row below didn't fit in the last one.
+    const wideBelow = c !== undefined && !startsAnew(b, c) && c.firstWide;
+    const cutShort =
+      (b.end === b.edge - 1 && !(a.lastWide && b.firstWide)) || (b.end === b.edge - 2 && wideBelow);
+    if (atEdge && b.oneWord && cutShort) return " ";
     // Cut mid-word: the word across the break is too wide to have moved down whole.
     if (a.lastWord + b.firstWord > b.edge - b.indent) return "";
   }
