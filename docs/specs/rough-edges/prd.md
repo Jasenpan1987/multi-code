@@ -1,6 +1,6 @@
 # PRD: Rough edges (0.12.0)
 
-**Version:** 1.1
+**Version:** 1.2
 **Last Updated:** 2026-12-05
 **Status:** approved (from the builder's answers, 2026-12-05)
 **Owner:** Jasen
@@ -63,7 +63,7 @@ causes come from two investigations the same day.
 - [ ] Real line breaks stay: blank lines, list items, and any row break where the next row's first word would have fit on the row before.
 - [ ] The input box's borders and other box-drawing lines are never joined.
 - [ ] Copying from OpenCode and from Claude Code's fullscreen view is unchanged (they copy by themselves and already join wrapped rows).
-- [ ] ⚠️ Known limits: two real lines may be joined when the first fills the row to its end and the next one's first word could not have fit after it; rows drawn at an older window width stay as they were (G-1302); when a long word's last part exactly fills its row, the next word is joined to it with no space, about 1 in 50 long words (G-1308).
+- [ ] ⚠️ Known limits: two real lines may be joined when the first fills the row to its end and the next one's first word could not have fit after it; rows drawn at an older window width stay as they were (G-1302); when a long word's last part exactly fills its row, the next word is joined to it with no space, about 1 in 50 long words (G-1308); a word exactly one column shorter than a row, right after a row that ends at the edge, is joined to the next word with no space, since its rows look the same as a long word cut there (G-1309).
 
 ### Story 4: A quit that asks once, where I can see it
 
@@ -126,5 +126,6 @@ written and listed for the builder to confirm.
 
 ## Changelog
 
+- v1.2 (2026-12-05): QA bug 1 fixed (after a row ending at the edge the CLI's next row is one column narrower); one more known limit of the copy (G-1309).
 - v1.1 (2026-12-05): A third known limit of the copy, found while building (G-1308).
 - v1.0 (2026-12-05): Written from the builder's answers; approved with them.

@@ -148,7 +148,7 @@ graph TD
 
 ### T-1508: Review-loop, three rounds
 - **Type:** qa
-- **Status:** backlog
+- **Status:** in-progress
 - **Story:** all
 - **Description:** cross-model-review review-loop over `git diff master...projects` (this
   epic and the projects epic), gpt-6.2-sol (Gemini Neon if it can't be used), three rounds,
@@ -186,3 +186,7 @@ graph TD
   short, and the copy puts a space inside the path; fixing in vs/fix-copy. Bug 2 (low): a
   restored session that can't start shows no reason and flashes running; fixing in
   vs/fix-restore.
+- 2026-12-05: QA bugs fixed and merged: bug 2 (38b08bd, a session that can't start says why
+  from the first list, for a restore and a manual Start), bug 1 (38c8519, after a row ending
+  at the edge the CLI's next row is one column narrower; 28 captures from the real CLI copy
+  right). Each had a GPT review. Full test run: 2462 passed. T-1508 started.
