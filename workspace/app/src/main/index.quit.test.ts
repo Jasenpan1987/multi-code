@@ -26,6 +26,11 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   quits: 0,
   cleanups: 0,
+  // What claimContacts answers: false when another Multi-Code holds the lock beside
+  // this userData folder's contacts.json.
+  lock: true,
+  lockCalls: 0,
+  restoreSkipped: [] as string[],
 }));
 
 vi.mock("electron", () => ({
@@ -62,6 +67,9 @@ vi.mock("./process-manager", () => ({
       h.cleanups++;
     },
     setMainWindow: () => {},
+    skipRestore: (reason: string) => {
+      h.restoreSkipped.push(reason);
+    },
   },
 }));
 vi.mock("./shell-manager", () => ({ shellManager: { cleanup: () => {}, setMainWindow: () => {} } }));
@@ -79,6 +87,12 @@ vi.mock("./secretary", () => ({ secretary: { start: () => {}, stop: () => {} } }
 vi.mock("./settings-store", () => ({ loadSettings: () => ({}) }));
 vi.mock("./dev-icon", () => ({ paintDevSash: () => {} }));
 vi.mock("./new-project", () => ({ abortCloneForQuit: () => {} }));
+vi.mock("./store", () => ({
+  claimContacts: () => {
+    h.lockCalls++;
+    return h.lock;
+  },
+}));
 
 function fakeWindow(minimized = false): FakeWindow {
   const win: FakeWindow = {
@@ -117,6 +131,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(async () => {
   vi.resetModules();
   h.handlers.clear();
+  h.lockCalls = 0;
+  h.restoreSkipped = [];
   await import("./index");
   h.windows = [];
   h.unfinished = [];
@@ -255,5 +271,31 @@ describe("the quit question", () => {
     requestQuit();
     await settle();
     expect(h.boxes).toHaveLength(2);
+  });
+});
+
+describe("the contacts lock", () => {
+  // A dev build run without --user-data-dir shares the installed app's userData
+  // folder (CLAUDE.md, Data Storage): the one that starts second restores nothing, or
+  // every session the first has open would get a second CLI.
+  it("is taken once at startup, and the restore goes on when this app holds it", () => {
+    expect(h.lockCalls).toBe(1);
+    expect(h.restoreSkipped).toEqual([]);
+  });
+
+  it("leaves the restore to the Multi-Code that holds it, and runs on", async () => {
+    vi.resetModules();
+    h.handlers.clear();
+    h.lockCalls = 0;
+    h.lock = false;
+    try {
+      await import("./index");
+      expect(h.restoreSkipped).toHaveLength(1);
+      // Still a working app: it quits only when asked.
+      expect(h.quits).toBe(0);
+      expect(h.handlers.has("before-quit")).toBe(true);
+    } finally {
+      h.lock = true;
+    }
   });
 });

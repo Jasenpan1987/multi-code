@@ -457,6 +457,7 @@ App 的第一屏会显示三步里哪步做完了、下一步是什么。
 Multi-Code 自己存的东西都在 Electron 的 userData 目录里。macOS 上安装版是 `~/Library/Application Support/Multi-Code/`,从源码跑是 `~/Library/Application Support/multi-code/`。macOS 默认的磁盘格式文件名不分大小写,所以这其实是同一个文件夹:开发版和安装版共用一份联系人列表,两个同时开会互相覆盖对方的文件。
 
 - `contacts.json`:实例列表(目录 + alias + 后端 + 它的会话,留了言的话还有留言),按侧边栏顺序。先写临时文件再改名替换,写到一半出错时旧列表保持完好
+- `contacts.lock`:Multi-Code 运行时一直锁着,这样同一个数据目录上再开一个 Multi-Code(比如正式版开着时又从源码跑开发版),它不会把前一个正开着的 session 再启动一遍;退出或崩溃时由系统释放
 - `settings.json`:主题、手机互联开没开、小秘书模式、语音服务器地址、每个项目拖文件的默认文件夹、New 对话框的浏览器从哪个文件夹打开,以及侧边栏的折叠状态
 - `speech-key`:小秘书的语音服务器密钥,单独一个 `0600` 文件。不放进 `settings.json`,不写日志,重启后保留
 - `remote-identity.json`、`remote-devices.json`:手机互联的密钥,以及已配对的手机(含每台手机的通知订阅和上次推送失败的原因);`0600`

@@ -33,7 +33,7 @@
 // end a column short of the edge, right under a row it was cut from, reads as a new
 // word.
 
-import type { IBuffer } from "@xterm/xterm";
+import type { IBuffer, IMarker, Terminal } from "@xterm/xterm";
 
 /** One screen row, as xterm holds it. */
 export interface CopyRow {
@@ -311,4 +311,118 @@ export function bufferRows(
   for (let y = startRow; y <= endRow; y++) rows.push(readRow(y, false));
   if (endRow + 1 < buffer.length) rows.push(readRow(endRow + 1, true));
   return rows;
+}
+
+/**
+ * Where the rows drawn at the screen's present width begin in `terminal`'s normal
+ * buffer, the `drawnFrom` of `bufferRows`, kept up as its width changes. On a width
+ * change the classic view redraws only the screen, from its top row: the rows above
+ * it stay as laid out for the old width, and keep their breaks. The mark is the last
+ * row above the screen, which clearing the screen leaves alone; none while nothing
+ * is above it. A taller screen takes rows back from above it: the mark moves up to
+ * the row above the screen again, before a redraw can erase it. When the width
+ * changes while the alternate buffer is shown, the CLI redraws there instead, and
+ * the normal buffer's rows are all older, up to the row it goes on from when it is
+ * shown again. A mark erased on the screen (a redraw) gives way to the row above the
+ * screen, if any, as everything above the screen is older at most; one whose row
+ * left the scrollback goes, with everything older.
+ */
+export function trackDrawnWidth(terminal: Terminal): { drawnFrom: () => number; dispose: () => void } {
+  let cols = terminal.cols;
+  let olderUpTo: IMarker | undefined;
+  // The width changed while the alternate buffer was shown.
+  let changedAway = false;
+  // The row the normal buffer goes on from once the alternate one closes: its
+  // cursor's, which ESC[?1049h saves and the closing restores. Marked as it opens.
+  let resumeAt: IMarker | undefined;
+  // The marked row was on the screen when last looked at.
+  let markOnScreen = false;
+  const lookAtMark = () => {
+    markOnScreen = olderUpTo !== undefined && olderUpTo.line >= terminal.buffer.normal.baseY;
+  };
+  // Drops the mark without taking its loss for an erase.
+  const unmark = () => {
+    const marker = olderUpTo;
+    olderUpTo = undefined;
+    marker?.dispose();
+  };
+  // `offset` rows from the cursor of the buffer shown, the normal one; `row` is the
+  // row under the mark plus one, counted from the buffer's top.
+  const mark = (offset: number, row: number) => {
+    unmark();
+    if (row <= 0) return;
+    const marker = terminal.registerMarker(offset);
+    olderUpTo = marker;
+    lookAtMark();
+    marker.onDispose(() => {
+      // Not dropped here: erased with its row, or its row left the scrollback.
+      if (olderUpTo !== marker) return;
+      olderUpTo = undefined;
+      const normal = terminal.buffer.normal;
+      const scrollback = terminal.options.scrollback ?? 1000;
+      const trimmed = !markOnScreen && normal.length >= terminal.rows + scrollback;
+      if (!trimmed && terminal.buffer.active.type === "normal") markAboveScreen();
+    });
+  };
+  const markAboveScreen = () => {
+    const buffer = terminal.buffer.active;
+    mark(-buffer.cursorY - 1, buffer.baseY);
+  };
+  const onWriteParsed = terminal.onWriteParsed(lookAtMark);
+  // The marked row is on the normal screen: a taller screen took it in.
+  const markedOnScreen = () => olderUpTo !== undefined && olderUpTo.line >= terminal.buffer.normal.baseY;
+  const onAltOpen = terminal.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+    if (terminal.buffer.active.type === "normal" && params.includes(1049)) {
+      resumeAt?.dispose();
+      resumeAt = terminal.registerMarker(0);
+    }
+    // xterm opens it as before.
+    return false;
+  });
+  const onResize = terminal.onResize((size) => {
+    const normalShown = terminal.buffer.active.type === "normal";
+    if (normalShown && markedOnScreen()) markAboveScreen();
+    if (size.cols === cols) return;
+    cols = size.cols;
+    if (!normalShown) {
+      changedAway = true;
+      return;
+    }
+    // After the output already on its way, which was laid out for the old width.
+    terminal.write("", () => {
+      if (terminal.buffer.active.type !== "normal") {
+        changedAway = true;
+        return;
+      }
+      changedAway = false;
+      markAboveScreen();
+    });
+  });
+  const onBufferChange = terminal.buffer.onBufferChange((buffer) => {
+    if (buffer.type !== "normal") return;
+    // As it is shown, before anything more is written to it. Its cursor is still
+    // where the alternate buffer's was: the saved one comes back only after this.
+    const cursor = buffer.baseY + buffer.cursorY;
+    const resume = resumeAt && resumeAt.line >= 0 ? resumeAt.line : cursor;
+    resumeAt?.dispose();
+    resumeAt = undefined;
+    if (changedAway) {
+      changedAway = false;
+      mark(resume - 1 - cursor, resume);
+    } else if (markedOnScreen()) {
+      markAboveScreen();
+    }
+  });
+  return {
+    // A marker whose row left the scrollback is gone, and so is everything older.
+    drawnFrom: () => (olderUpTo && olderUpTo.line >= 0 ? olderUpTo.line + 1 : 0),
+    dispose: () => {
+      onAltOpen.dispose();
+      onResize.dispose();
+      onBufferChange.dispose();
+      onWriteParsed.dispose();
+      unmark();
+      resumeAt?.dispose();
+    },
+  };
 }

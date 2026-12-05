@@ -452,3 +452,25 @@ describe("the preparation at app start", () => {
     ]);
   });
 });
+
+describe("another Multi-Code on the same userData", () => {
+  // A dev build run without --user-data-dir shares the installed app's folder, and
+  // with it contacts.json and its markers: the sessions they name run in the other.
+  it("restores nothing and leaves every marker to the app that holds the folder", async () => {
+    const manager = loaded({ ...A, open: true }, { ...C, open: true });
+    manager.skipRestore("another Multi-Code uses this userData");
+
+    const list = await manager.restoreOpenContacts();
+
+    expect(list.map((i) => [i.id, i.status, i.startError])).toEqual([
+      ["a", "stopped", undefined],
+      ["c", "stopped", undefined],
+    ]);
+    expect(state.spawns).toEqual([]);
+    expect(openOf("a")).toBe(true);
+    expect(openOf("c")).toBe(true);
+
+    // A Start is still the builder's to press.
+    expect(manager.startInstance("a")?.status).toBe("running");
+  });
+});

@@ -88,6 +88,8 @@ once, they read the same contacts and overwrite each other's spawn files. Never 
   agent or the phone), open (true while its session runs, so the next launch starts
   it again in its own session; cleared by Stop, Remove or the CLI ending by itself,
   kept through a quit, a crash or a Mac restart; epic `rough-edges`)
+- `contacts.lock` — held exclusively (`O_EXLOCK`) while Multi-Code runs, so a second
+  app on the same userData restores no sessions; the system frees it on exit or a crash
 - `settings.json` — theme, phone-link enabled, Secretary Mode, speech server address,
   each project's default drop folder, the folder the New dialog's browser starts in
   (where the last project was picked from), the sidebar's fold state

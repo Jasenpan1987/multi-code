@@ -646,6 +646,8 @@ export function App() {
       revealNew(instance);
       setDialogOpen(false);
       playCoughSound();
+      // A refused start still makes the contact, stopped with its reason: no pick.
+      return instance.status === "running";
     },
     [revealNew]
   );

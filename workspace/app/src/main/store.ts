@@ -24,6 +24,37 @@ export interface SavedContact {
 }
 
 const STORE_PATH = path.join(app.getPath("userData"), "contacts.json");
+const LOCK_PATH = path.join(app.getPath("userData"), "contacts.lock");
+
+// macOS's open(2) flag for an exclusive lock taken as the file opens (flock
+// semantics). Node doesn't export it.
+const O_EXLOCK = 0x20;
+// The lock file, open for as long as this app runs once claimed.
+let lockFd: number | null = null;
+
+/**
+ * Whether this app is the one Multi-Code on its userData folder that restores the
+ * sessions contacts.json marks open: it holds an exclusive lock on the file beside
+ * it, without waiting. False when another app holds it. A dev build run without
+ * --user-data-dir shares the installed app's folder (CLAUDE.md, Data Storage), and
+ * both restoring would put a second CLI on every session the first has open. The
+ * system lets the lock go when the app exits, a crash or a kill included, so none is
+ * left behind for the next launch. Kept until then; asking again keeps it.
+ * Electron's requestSingleInstanceLock isn't used: an app refused it never gets
+ * ready (Electron 44). Anything else going wrong claims, as before the lock.
+ */
+export function claimContacts(): boolean {
+  if (lockFd !== null || process.platform !== "darwin") return true;
+  try {
+    fs.mkdirSync(path.dirname(LOCK_PATH), { recursive: true });
+    const { O_RDWR, O_CREAT, O_NONBLOCK } = fs.constants;
+    lockFd = fs.openSync(LOCK_PATH, O_RDWR | O_CREAT | O_NONBLOCK | O_EXLOCK, 0o600);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code !== "EAGAIN" && code !== "EWOULDBLOCK";
+  }
+}
 
 export function loadContacts(): SavedContact[] {
   try {

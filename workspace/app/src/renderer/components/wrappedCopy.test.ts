@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { bufferRows, copyText } from "./wrappedCopy";
+import { bufferRows, copyText, trackDrawnWidth } from "./wrappedCopy";
 import type { CopyRow } from "./wrappedCopy";
 
 const COLS = 60;
@@ -427,6 +427,157 @@ describe("bufferRows", () => {
     let last = buffer.length - 1;
     while (last > 0 && buffer.getLine(last)!.translateToString(true).trim() === "") last--;
     expect(copyText(bufferRows(buffer, 0, last, 47), 47, 0, 47)).toBe(before.join("\n"));
+    terminal.dispose();
+  });
+});
+
+// Where the rows drawn at the present width begin, as TerminalView keeps it.
+describe("trackDrawnWidth", () => {
+  const lines = ["  This is a separate line with its own ending", "  Another line.", ...Array(40).fill("  x")];
+  const flush = (terminal: Terminal, data = "") =>
+    new Promise<void>((resolve) => terminal.write(data, resolve));
+  // The two separate rows at the top, copied at 48 columns from the normal buffer.
+  const copyTop = (terminal: Terminal, drawnFrom: number) =>
+    copyText(bufferRows(terminal.buffer.normal, 0, 1, 48, drawnFrom), 48, 0, 48);
+
+  it("marks the rows above the screen when the width changes, and keeps the mark through a clear", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.join("\r\r\n"));
+    terminal.resize(48, 30);
+    await flush(terminal, "\x1b[H\x1b[2J");
+    expect(drawn.drawnFrom()).toBe(terminal.buffer.normal.baseY);
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("marks the normal buffer's rows when the width changes while the alternate one is shown", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.join("\r\r\n") + "\r\r\n\x1b[?1049h");
+    terminal.resize(48, 30);
+    await flush(terminal, "a full-screen view\x1b[?1049l");
+    expect(terminal.buffer.active.type).toBe("normal");
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("marks the normal buffer's rows when output on its way switches to the alternate one", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    // Laid out for 60 columns and still queued when the width changes: it ends by
+    // switching to the alternate buffer before the mark is placed.
+    terminal.write(lines.join("\r\r\n") + "\r\r\n\x1b[?1049h");
+    terminal.resize(48, 30);
+    await flush(terminal, "a full-screen view\x1b[?1049l");
+    expect(terminal.buffer.active.type).toBe("normal");
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("marks the normal buffer's rows from its own cursor, restored when the alternate one closes", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    // Twelve rows, the cursor left on the last; the alternate buffer is opened there.
+    await flush(terminal, lines.slice(0, 12).join("\r\r\n") + "\x1b[?1049h");
+    terminal.resize(48, 30);
+    // Its own cursor moved to the top before it closes.
+    await flush(terminal, "\x1b[1;1Ha full-screen view\x1b[?1049l");
+    expect(terminal.buffer.active.cursorY).toBe(11);
+    expect(drawn.drawnFrom()).toBe(11);
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("keeps older rows marked when a taller screen takes in the marked row and a redraw erases it", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.join("\r\r\n"));
+    terminal.resize(48, 30);
+    await flush(terminal);
+    expect(drawn.drawnFrom()).toBe(12);
+    // One row taller, the cursor at the bottom: xterm takes the marked row onto the
+    // screen, and the CLI's redraw erases the screen.
+    terminal.resize(48, 31);
+    await flush(terminal, "\x1b[H\x1b[2J");
+    expect(drawn.drawnFrom()).toBe(11);
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  // A paragraph laid out for 48 columns, wrapped between words, and where it starts.
+  const paragraph = ["  This paragraph is long enough that it wraps", "  onto the next row."];
+  const copyRows = (terminal: Terminal, from: number, drawnFrom: number) =>
+    copyText(bufferRows(terminal.buffer.normal, from, from + 1, 48, drawnFrom), 48, 0, 48);
+
+  it("marks where the normal buffer goes on, when the same output closes the alternate one and goes on", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.slice(0, 12).join("\r\r\n") + "\x1b[?1049h");
+    terminal.resize(48, 30);
+    // One chunk: close the alternate buffer, then a paragraph at the new width.
+    await flush(terminal, "\x1b[1;1H\x1b[?1049l\r\r\n" + paragraph.join("\r\r\n") + "\r\r\n");
+    expect(drawn.drawnFrom()).toBe(11);
+    expect(copyRows(terminal, 12, drawn.drawnFrom())).toBe("  This paragraph is long enough that it wraps onto the next row.");
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("leaves the mark where it is when only the height changes while the alternate buffer is shown", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.join("\r\r\n"));
+    terminal.resize(48, 30);
+    // The CLI redraws its screen at the new width: a paragraph at the top, the
+    // cursor at the bottom.
+    await flush(terminal, "\x1b[H\x1b[2J" + paragraph.join("\r\r\n") + "\x1b[30;1H");
+    expect(drawn.drawnFrom()).toBe(12);
+    await flush(terminal, "\x1b[?1049h");
+    terminal.resize(48, 31);
+    await flush(terminal, "a full-screen view\x1b[?1049l");
+    // The taller screen took in the marked row: the mark is the row above it now.
+    expect(drawn.drawnFrom()).toBe(11);
+    expect(copyRows(terminal, 12, drawn.drawnFrom())).toBe("  This paragraph is long enough that it wraps onto the next row.");
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("marks the row above the screen again when a redraw erases the mark on the screen", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    // Twelve rows above the screen, the cursor on the last row when the alternate
+    // buffer opens; the width changes while it is shown.
+    await flush(terminal, lines.join("\r\r\n") + "\x1b[?1049h");
+    terminal.resize(48, 30);
+    await flush(terminal, "a full-screen view\x1b[?1049l");
+    expect(drawn.drawnFrom()).toBe(41);
+    // The CLI redraws its screen, erasing the marked row.
+    await flush(terminal, "\x1b[H\x1b[2J");
+    expect(drawn.drawnFrom()).toBe(12);
+    expect(copyTop(terminal, drawn.drawnFrom())).toBe(lines.slice(0, 2).join("\n"));
+    drawn.dispose();
+    terminal.dispose();
+  });
+
+  it("drops the mark when its row leaves the scrollback, with everything older", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 10, scrollback: 20, allowProposedApi: true });
+    const drawn = trackDrawnWidth(terminal);
+    await flush(terminal, lines.slice(0, 20).join("\r\r\n"));
+    terminal.resize(48, 10);
+    await flush(terminal);
+    expect(drawn.drawnFrom()).toBe(10);
+    // Thirty rows at the new width: the scrollback holds twenty, the marked row and
+    // all above it go.
+    await flush(terminal, "\r\r\n" + Array(30).fill("  y").join("\r\r\n"));
+    expect(drawn.drawnFrom()).toBe(0);
+    drawn.dispose();
     terminal.dispose();
   });
 });

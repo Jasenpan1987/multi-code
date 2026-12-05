@@ -374,6 +374,8 @@ export class ProcessManager {
   private quitting = false;
   // The restore at launch, once per run (restoreOpenContacts).
   private restoring: Promise<void> | null = null;
+  // Why this run restores nothing (skipRestore); null when it restores.
+  private restoreSkipped: string | null = null;
   // Each restored session's output until its terminal mounts, by id
   // (RESTORE_OUTPUT_HOLD_MS). A paired phone gets it at once.
   private heldOutput = new Map<string, string[]>();
@@ -947,7 +949,19 @@ export class ProcessManager {
     return this.listInstances();
   }
 
+  // No restore in this run: another Multi-Code uses the same userData, so the
+  // sessions its markers name run there, and a second CLI on each would resume the
+  // same conversation. The markers stay as they are, for the app that holds them.
+  // Before the window asks for the contacts.
+  skipRestore(reason: string) {
+    this.restoreSkipped = reason;
+  }
+
   private async restoreOnce() {
+    if (this.restoreSkipped) {
+      debugTrace(`[restore] skipped: ${this.restoreSkipped}`);
+      return;
+    }
     const marked = [...this.instances.values()].filter(
       (i) => this.openIds.has(i.id) && i.status === "stopped"
     );

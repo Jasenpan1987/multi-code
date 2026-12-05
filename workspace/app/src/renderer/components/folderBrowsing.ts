@@ -182,14 +182,15 @@ export function pinHighlight(key: string | null, row: BrowserRow | undefined): s
 
 /**
  * Starts the session, then saves the pick (where the next New opens): only a start
- * that went through moves it. A start that fails rejects, and nothing is saved.
+ * that went through moves it. A start that fails rejects, and nothing is saved; one
+ * that made the contact but whose session was refused (an old OpenCode, a missing
+ * CLI or folder) resolves to false, and nothing is saved either.
  */
 export async function startThenRemember(
-  start: () => void | Promise<void>,
+  start: () => void | boolean | Promise<void | boolean>,
   remember: () => void
 ): Promise<void> {
-  await start();
-  remember();
+  if ((await start()) !== false) remember();
 }
 
 // The highlight after ↓ (1) or ↑ (-1); from no highlight, either takes the first row.

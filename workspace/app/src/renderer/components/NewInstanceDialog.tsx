@@ -66,7 +66,12 @@ interface NewInstanceDialogProps {
   instances: Instance[];
   onClose: () => void;
   // Resolves once the session has started; rejects when it couldn't.
-  onSubmit: (cwd: string, alias?: string, backend?: BackendName) => void | Promise<void>;
+  // Resolves to whether the session started: false for a contact made but refused.
+  onSubmit: (
+    cwd: string,
+    alias?: string,
+    backend?: BackendName
+  ) => void | boolean | Promise<void | boolean>;
   // Go to it: show this contact's session (the dialog has closed).
   onGoTo: (id: string) => void;
 }

@@ -20,10 +20,22 @@ import { secretary } from "./secretary";
 import { loadSettings } from "./settings-store";
 import { paintDevSash } from "./dev-icon";
 import { abortCloneForQuit } from "./new-project";
+import { claimContacts } from "./store";
 
 // Must run before app 'ready' — privileged scheme registration is only honored
 // pre-ready. The handler itself is installed after ready (in whenReady).
 registerMdimgSchemePrivileged();
+
+// Whether this is the only Multi-Code on its userData folder (claimContacts). A dev
+// build run without --user-data-dir shares the installed app's (CLAUDE.md, Data
+// Storage). The one that starts second then restores nothing: the sessions it would
+// start run in the first, and each would get a second CLI on the same conversation.
+// It runs on otherwise, as before.
+if (!claimContacts()) {
+  const reason = "another Multi-Code uses this userData folder";
+  console.warn(`[multi-code] ${reason}; the sessions open there are not restored here`);
+  processManager.skipRestore(reason);
+}
 
 const iconPath = path.join(__dirname, "../renderer/assets/gaming.png");
 

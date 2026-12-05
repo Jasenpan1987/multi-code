@@ -294,6 +294,21 @@ describe("a start being checked", () => {
     expect(highlightIndex(null, pinned)).toBe(-1);
   });
 
+  it("saves no pick when the contact was made but its session didn't start", async () => {
+    const saved: string[] = [];
+    // A refused start (an old OpenCode, a missing CLI or folder) resolves with a
+    // stopped contact: false here.
+    await startThenRemember(
+      () => Promise.resolve(false),
+      () => saved.push("not this")
+    );
+    await startThenRemember(
+      () => Promise.resolve(true),
+      () => saved.push("picked")
+    );
+    expect(saved).toEqual(["picked"]);
+  });
+
   it("saves the pick only once the session has started", async () => {
     const saved: string[] = [];
     await startThenRemember(
