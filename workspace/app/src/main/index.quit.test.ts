@@ -20,7 +20,7 @@ interface FakeWindow {
 const h = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   windows: [] as FakeWindow[],
-  unfinished: [] as { name: string; state: "busy" | "blocked" }[],
+  unfinished: [] as { id: string; name: string; state: "busy" | "blocked" }[],
   // Each showMessageBox call: its parent (undefined for none) and how to answer it.
   boxes: [] as { parent: unknown; answer: (response: number) => void }[],
   order: [] as string[],
@@ -137,7 +137,7 @@ describe("the quit question", () => {
   it("opens as a sheet on the window, after showing and focusing it", async () => {
     const win = fakeWindow();
     h.windows = [win];
-    h.unfinished = [{ name: "shop", state: "busy" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
 
     expect(requestQuit()).toBe(false);
     await settle();
@@ -151,7 +151,7 @@ describe("the quit question", () => {
   it("brings a minimized window back first", async () => {
     const win = fakeWindow(true);
     h.windows = [win];
-    h.unfinished = [{ name: "shop", state: "blocked" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "blocked" }];
 
     requestQuit();
     await settle();
@@ -160,7 +160,7 @@ describe("the quit question", () => {
   });
 
   it("shows a box of its own when there is no window", async () => {
-    h.unfinished = [{ name: "shop", state: "busy" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
 
     requestQuit();
     await settle();
@@ -172,7 +172,7 @@ describe("the quit question", () => {
   it("a second quit while it asks brings the window and its sheet forward, and asks once", async () => {
     const win = fakeWindow();
     h.windows = [win];
-    h.unfinished = [{ name: "shop", state: "busy" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
 
     requestQuit();
     await settle();
@@ -187,7 +187,7 @@ describe("the quit question", () => {
 
   it("Quit Anyway quits in one go", async () => {
     h.windows = [fakeWindow()];
-    h.unfinished = [{ name: "shop", state: "busy" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
 
     requestQuit();
     await settle();
@@ -199,9 +199,51 @@ describe("the quit question", () => {
     expect(h.cleanups).toBe(1);
   });
 
+  it("Quit Anyway asks again first when a session it didn't name started working meanwhile", async () => {
+    // The app keeps working under the sheet: a paired phone can start a turn.
+    h.windows = [fakeWindow()];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
+
+    requestQuit();
+    await settle();
+    h.unfinished = [
+      { id: "a", name: "shop", state: "busy" },
+      { id: "b", name: "billing", state: "busy" },
+    ];
+    h.boxes[0].answer(0);
+    await settle();
+
+    expect(h.quits).toBe(0);
+    expect(h.cleanups).toBe(0);
+    expect(h.boxes).toHaveLength(2);
+
+    h.boxes[1].answer(0);
+    await settle();
+    expect(h.quits).toBe(1);
+    expect(h.cleanups).toBe(1);
+  });
+
+  it("Quit Anyway quits at once when the sessions it named are still the ones working, or fewer", async () => {
+    h.windows = [fakeWindow()];
+    h.unfinished = [
+      { id: "a", name: "shop", state: "busy" },
+      { id: "b", name: "billing", state: "busy" },
+    ];
+
+    requestQuit();
+    await settle();
+    // One finished, the other went on to a dialog.
+    h.unfinished = [{ id: "b", name: "billing", state: "blocked" }];
+    h.boxes[0].answer(0);
+    await settle();
+
+    expect(h.boxes).toHaveLength(1);
+    expect(h.quits).toBe(1);
+  });
+
   it("Cancel keeps everything running, and the next quit asks again", async () => {
     h.windows = [fakeWindow()];
-    h.unfinished = [{ name: "shop", state: "busy" }];
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
 
     requestQuit();
     await settle();

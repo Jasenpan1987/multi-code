@@ -1908,8 +1908,8 @@ export class ProcessManager {
   // Instances a quit would cut off mid-task: a turn still running, or a dialog
   // waiting on the user. Idle ones are left out: they lose nothing, since the next
   // start reopens their session, and counting them would mean asking on every quit.
-  unfinishedInstances(): { name: string; state: "busy" | "blocked" }[] {
-    const unfinished: { name: string; state: "busy" | "blocked" }[] = [];
+  unfinishedInstances(): { id: string; name: string; state: "busy" | "blocked" }[] {
+    const unfinished: { id: string; name: string; state: "busy" | "blocked" }[] = [];
     for (const instance of this.instances.values()) {
       if (!instance.ptyProcess) continue;
       // OpenCode 2's turns run in its shared background service, which outlives
@@ -1918,6 +1918,7 @@ export class ProcessManager {
       const state = instance.runState.state();
       if (state !== "busy" && state !== "blocked") continue;
       unfinished.push({
+        id: instance.id,
         name: instance.alias || path.basename(instance.cwd),
         state,
       });

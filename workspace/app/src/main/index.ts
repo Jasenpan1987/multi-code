@@ -136,7 +136,7 @@ function bringForward(win: BrowserWindow) {
 }
 
 async function confirmQuit(
-  unfinished: { name: string; state: "busy" | "blocked" }[]
+  unfinished: { id: string; name: string; state: "busy" | "blocked" }[]
 ) {
   confirmingQuit = true;
   const lines = unfinished.map(
@@ -172,6 +172,15 @@ async function confirmQuit(
   askingOn = null;
   confirmingQuit = false;
   if (response === 0) {
+    // The app keeps working under a sheet, so a session it didn't name may have
+    // started a turn meanwhile (from a paired phone, the secretary). The builder
+    // is asked about it before it is cut off too.
+    const now = processManager.unfinishedInstances();
+    const named = new Set(unfinished.map(({ id }) => id));
+    if (now.some(({ id }) => !named.has(id))) {
+      void confirmQuit(now);
+      return;
+    }
     quitConfirmed = true;
     app.quit();
   }
