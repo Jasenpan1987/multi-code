@@ -92,7 +92,9 @@ app.whenReady().then(async () => {
   registerIpcHandlers();
   initRemote();
   // Subscribed before anything can spawn an instance. With the mode saved on, it
-  // prepares whatever is live: at startup, normally nothing.
+  // prepares whatever is live: at startup, nothing. The sessions restored from the
+  // last run start once the window asks for the contacts, and their events reach it
+  // as any session's do.
   secretary.start(loadSettings().secretaryMode);
   // Before the window, because the window is what spawns instances, and each
   // Claude instance needs the server's port and alert token in its launch files.

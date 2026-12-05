@@ -17,6 +17,10 @@ export interface SavedContact {
   // The builder's note on this contact (epic session-notes). As read from disk it is
   // unchecked: ProcessManager keeps it only if it has the right shape.
   note?: SessionNote;
+  // True while its session runs, so the next launch starts it again (rough-edges
+  // Story 5). Set when it starts, any way; cleared by Stop, Remove, or its CLI ending
+  // by itself; kept when Multi-Code quits, crashes or the Mac restarts. Absent: not.
+  open?: true;
 }
 
 const STORE_PATH = path.join(app.getPath("userData"), "contacts.json");

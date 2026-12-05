@@ -85,7 +85,9 @@ once, they read the same contacts and overwrite each other's spawn files. Never 
   alias (display name), backend, sessionId (the session its next start resumes, so
   two contacts on one project stay apart), note (the builder's own note on it, text
   and time, kept until they click Got it; epic `session-notes`; never sent to the
-  agent or the phone)
+  agent or the phone), open (true while its session runs, so the next launch starts
+  it again in its own session; cleared by Stop, Remove or the CLI ending by itself,
+  kept through a quit, a crash or a Mac restart; epic `rough-edges`)
 - `settings.json` — theme, phone-link enabled, Secretary Mode, speech server address,
   each project's default drop folder, the folder the New dialog's browser starts in
   (where the last project was picked from), the sidebar's fold state

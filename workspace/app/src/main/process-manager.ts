@@ -356,6 +356,15 @@ export class ProcessManager {
   private notes = new Map<string, SessionNote>();
   // Whether the startup bar has had its list in this run (takeStartupNotes).
   private startupNotesTaken = false;
+  // The contacts whose session runs, by id, saved as `open` in contacts.json so the
+  // next launch starts them again (rough-edges Story 5). Apart from the records for
+  // the reason notes are: start and restart replace a contact's record.
+  private openIds = new Set<string>();
+  // Multi-Code is quitting (cleanup): the exits of the sessions it kills are no CLI
+  // ending by itself, and leave the marker for the next launch.
+  private quitting = false;
+  // The restore at launch, once per run (restoreOpenContacts).
+  private restoring: Promise<void> | null = null;
   private mainWindow: BrowserWindow | null = null;
   private secretaryListeners = new Set<SecretaryEventListener>();
   private readListeners = new Set<(id: string) => void>();
@@ -784,6 +793,7 @@ export class ProcessManager {
       if (!this.instances.has(contact.id)) {
         const note = validNote(contact.note);
         if (note) this.notes.set(contact.id, note);
+        if (contact.open === true) this.openIds.add(contact.id);
         this.instances.set(contact.id, {
           id: contact.id,
           cwd: contact.cwd,
@@ -883,9 +893,63 @@ export class ProcessManager {
         backend: i.backend,
         sessionId: i.ownSessionId,
         note: this.notes.get(i.id),
+        open: this.openIds.has(i.id) || undefined,
       })
     );
     saveContacts(contacts);
+  }
+
+  // A save the caller can't report: a marker changed on Stop or when a CLI ended.
+  // One refused is traced; the next save of anything writes it.
+  private persistQuietly() {
+    try {
+      this.persist();
+    } catch (err) {
+      debugTrace(`[contacts] save failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * Starts again every contact whose session ran when Multi-Code last stopped, in
+   * stored order, each in its own session as Start opens it (rough-edges Story 5).
+   * Once per run: a later call, from the sidebar or a new window, waits for the same
+   * restore and gets the list as it is after it. Each backend is made ready first
+   * (warm), so OpenCode's start finds the login shell's env read instead of blocking
+   * the main process on it. A contact that can't start stays stopped with its reason
+   * and loses its marker: the next launch leaves it to the builder's Start. Nothing
+   * is written to any session. After loadSavedContacts.
+   */
+  async restoreOpenContacts(): Promise<InstanceInfo[]> {
+    this.restoring ??= this.restoreOnce();
+    await this.restoring;
+    return this.listInstances();
+  }
+
+  private async restoreOnce() {
+    const marked = [...this.instances.values()].filter(
+      (i) => this.openIds.has(i.id) && i.status === "stopped"
+    );
+    for (const name of new Set(marked.map((i) => i.backend))) {
+      try {
+        await getBackend(name).warm?.();
+      } catch {
+        // Only a head start: the spawn prepares it itself.
+      }
+    }
+    for (const instance of marked) {
+      // Removed, or started by other means, while the backends got ready.
+      if (this.instances.get(instance.id) !== instance) continue;
+      try {
+        this.startInstance(instance.id);
+      } catch (err) {
+        instance.startError = err instanceof Error ? err.message : String(err);
+        this.openIds.delete(instance.id);
+        this.persistQuietly();
+      }
+      debugTrace(
+        `[restore] ${instance.id.slice(0, 8)} ${this.instances.get(instance.id)?.status ?? "gone"}`
+      );
+    }
   }
 
   createInstance(
@@ -1077,6 +1141,7 @@ export class ProcessManager {
     if (!instance) return null;
     if (instance.status === "running") return this.toInfo(instance);
 
+    const wasOpen = this.openIds.has(id);
     const started = this.spawnProcess(
       id,
       instance.cwd,
@@ -1085,7 +1150,9 @@ export class ProcessManager {
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
     this.instances.set(id, started);
-    if (started.ownSessionId !== instance.ownSessionId) this.persist();
+    if (started.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
+      this.persist();
+    }
     this.carryFirstMessage(instance, started);
     remoteServer.broadcastInstances();
     return this.toInfo(started);
@@ -1126,6 +1193,7 @@ export class ProcessManager {
     // so upgrading and starting again picks the conversation up where it was.
     if (refusal) {
       debugTrace(`[spawn] ${id.slice(0, 8)} refused: ${refusal}`);
+      this.openIds.delete(id);
       return {
         id,
         cwd,
@@ -1155,6 +1223,8 @@ export class ProcessManager {
       // this one spawn: every env Multi-Code builds strips an inherited value first.
       env: { ...env, [INSTANCE_ENV]: id, [SPAWN_ENV]: spawnId },
     });
+    // Its session runs: the next launch starts it again, unless it ends first.
+    this.openIds.add(id);
 
     const instance: ManagedInstance = {
       id,
@@ -1281,6 +1351,12 @@ export class ProcessManager {
       this.clearSecretaryEvent(instance);
       for (const waiter of (instance.dialogClearWaiters ?? []).slice()) waiter(undefined);
       this.teardownObservers(instance);
+      // The CLI ended by itself (`/exit`, a crash of the CLI), or the builder's Stop
+      // did it: the next launch leaves it stopped. Not for the process a restart
+      // replaced, a removed contact, or Multi-Code quitting.
+      if (this.instances.get(id) === instance && !this.quitting && this.openIds.delete(id)) {
+        this.persistQuietly();
+      }
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send("instance-exit", id, exitCode);
       }
@@ -1641,14 +1717,18 @@ export class ProcessManager {
     return instance?.ptyProcess ? { cols: instance.cols, rows: instance.rows } : null;
   }
 
+  // The builder's Stop: the next launch leaves it stopped.
   killInstance(id: string) {
     const instance = this.instances.get(id);
     if (instance?.ptyProcess) {
       instance.ptyProcess.kill();
     }
+    if (this.openIds.delete(id)) this.persistQuietly();
   }
 
   removeInstance(id: string) {
+    // First, so the kill below saves nothing: the save after the removal does.
+    this.openIds.delete(id);
     this.killInstance(id);
     shellManager.kill(id);
     const instance = this.instances.get(id);
@@ -1686,6 +1766,7 @@ export class ProcessManager {
     this.clearSecretaryEvent(instance);
     this.teardownObservers(instance);
 
+    const wasOpen = this.openIds.has(id);
     const restarted = this.spawnProcess(
       id,
       instance.cwd,
@@ -1694,7 +1775,9 @@ export class ProcessManager {
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
     this.instances.set(id, restarted);
-    if (restarted.ownSessionId !== instance.ownSessionId) this.persist();
+    if (restarted.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
+      this.persist();
+    }
     this.carryFirstMessage(instance, restarted);
     remoteServer.broadcastInstances();
     return this.toInfo(restarted);
@@ -1947,7 +2030,10 @@ export class ProcessManager {
     return unfinished;
   }
 
+  // Multi-Code quits. The sessions it kills keep their marker, so the next launch
+  // starts them again.
   cleanup() {
+    this.quitting = true;
     for (const instance of this.instances.values()) {
       if (instance.ptyProcess) {
         instance.ptyProcess.kill();

@@ -36,8 +36,8 @@ export interface FoldStore {
 
 /**
  * The folds the sidebar starts with: as saved, but with "Stopped projects" open when
- * no session runs. Every session is stopped after a launch, so a section left shut
- * made the whole list that one line (QA, T-1411; the builder's call, 2026-12-05). Not
+ * no session runs. When nothing came back running at launch, a section left shut made
+ * the whole list that one line (QA, T-1411; the builder's call, 2026-12-05). Not
  * saved by itself: the next fold change saves the folds as drawn, the section open
  * with them. A click shuts it as ever. A reload with sessions running keeps the folds.
  */
@@ -47,6 +47,24 @@ export function foldAtStart(
 ): FoldState {
   if (fold.stoppedProjectsOpen || sessions.some((s) => s.status === "running")) return fold;
   return { ...fold, stoppedProjectsOpen: true };
+}
+
+/**
+ * The saved folds as foldAtStart draws them at launch, from the list as it is after
+ * the restore of the sessions that were open (rough-edges Story 5): main answers
+ * loadContacts once that is done, whoever asks first. A plain listing could come back
+ * before the contacts were even loaded, with nothing running. A list that can't be
+ * read leaves the saved folds as they are.
+ */
+export async function loadStartFold(api: {
+  getSidebarFold: () => Promise<FoldState>;
+  loadContacts: () => Promise<readonly { status: "running" | "stopped" }[]>;
+}): Promise<FoldState> {
+  const [saved, sessions] = await Promise.all([
+    api.getSidebarFold(),
+    api.loadContacts().catch(() => null),
+  ]);
+  return sessions ? foldAtStart(saved, sessions) : saved;
 }
 
 export function createFoldKeeper(store: FoldStore): FoldKeeper {
@@ -96,14 +114,7 @@ export function useSidebarFold(): {
 
   useEffect(() => {
     const keeper = createFoldKeeper({
-      load: async () => {
-        // A list that can't be read leaves the saved folds as they are.
-        const [saved, sessions] = await Promise.all([
-          window.electronAPI.getSidebarFold(),
-          window.electronAPI.listInstances().catch(() => null),
-        ]);
-        return sessions ? foldAtStart(saved, sessions) : saved;
-      },
+      load: () => loadStartFold(window.electronAPI),
       save: (next) => window.electronAPI.setSidebarFold(next),
       onChange: setFold,
       onError: (action, err) => {

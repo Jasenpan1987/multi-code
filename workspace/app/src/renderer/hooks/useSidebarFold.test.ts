@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EMPTY_FOLD, type FoldState } from "../../shared/projectGroups";
-import { createFoldKeeper, foldAtStart, type FoldStore } from "./useSidebarFold";
+import { createFoldKeeper, foldAtStart, loadStartFold, type FoldStore } from "./useSidebarFold";
 
 const SAVED: FoldState = { folded: ["/w/a"], stoppedShown: [], stoppedProjectsOpen: true };
 
@@ -145,5 +145,40 @@ describe("foldAtStart", () => {
   it("keeps an open section as it is", () => {
     const open = { ...shut, stoppedProjectsOpen: true };
     expect(foldAtStart(open, [{ status: "stopped" as const }])).toBe(open);
+  });
+});
+
+describe("loadStartFold", () => {
+  const shut: FoldState = { folded: [], stoppedShown: [], stoppedProjectsOpen: false };
+
+  it("reads the list after the restore at launch, so restored sessions keep the section shut", async () => {
+    // Main answers loadContacts once its restore is done, whoever asks first; the
+    // list before it has every session stopped.
+    const restore = deferred<{ status: "running" | "stopped" }[]>();
+    const api = {
+      getSidebarFold: () => Promise.resolve(shut),
+      loadContacts: vi.fn(() => restore.promise),
+    };
+    const loading = loadStartFold(api);
+    restore.resolve([{ status: "running" }, { status: "stopped" }]);
+
+    expect(await loading).toBe(shut);
+    expect(api.loadContacts).toHaveBeenCalledOnce();
+  });
+
+  it("opens it when nothing runs after the restore", async () => {
+    const api = {
+      getSidebarFold: () => Promise.resolve(shut),
+      loadContacts: () => Promise.resolve([{ status: "stopped" as const }]),
+    };
+    expect(await loadStartFold(api)).toEqual({ ...shut, stoppedProjectsOpen: true });
+  });
+
+  it("leaves the saved folds as they are when the list can't be read", async () => {
+    const api = {
+      getSidebarFold: () => Promise.resolve(shut),
+      loadContacts: () => Promise.reject(new Error("no")),
+    };
+    expect(await loadStartFold(api)).toBe(shut);
   });
 });
