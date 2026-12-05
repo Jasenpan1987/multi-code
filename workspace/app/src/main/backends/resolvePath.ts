@@ -1,4 +1,5 @@
-// Symlink-resolving path comparison, shared by both backends.
+// Symlink-resolving path comparison, and the check that a contact's folder is
+// there, shared by both backends.
 //
 // Why this exists: both CLIs record the cwd they *resolved*, not the one they
 // were handed. On macOS `/tmp` is a symlink to `/private/tmp`, so an instance
@@ -43,6 +44,22 @@ export function samePath(a: string, b: string): boolean {
 
 // Exposed for tests, which need to observe the fallback behaviour for paths that
 // are created and removed within one run.
+/**
+ * Why a session can't start in `cwd` when its folder isn't there (deleted, renamed,
+ * a drive not mounted, or a file in its place): one line for the contact's page. Null
+ * for a folder, and for one that can't be looked at (a folder macOS guards): the
+ * start tries it, as it always did.
+ */
+export function missingFolderReason(cwd: string): string | null {
+  try {
+    if (fs.statSync(cwd).isDirectory()) return null;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") return null;
+  }
+  return `Its folder is gone: ${cwd}. Put it back, or remove this session.`;
+}
+
 export function clearResolvePathCache(): void {
   cache.clear();
 }

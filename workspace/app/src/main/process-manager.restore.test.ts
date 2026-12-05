@@ -26,6 +26,8 @@ const state = {
   spawnMode: {} as Record<string, "refuse" | "throw" | undefined>,
   warmed: [] as string[],
   broadcasts: 0,
+  // Why a start in a folder can't launch anything (Backend.startProblem), by folder.
+  problem: {} as Record<string, string | undefined>,
 };
 let nextPid = 900;
 
@@ -105,6 +107,7 @@ vi.mock("./backends", () => ({
       }
       return { command: name, args: [], env: {}, sessionId };
     },
+    startProblem: (cwd: string) => state.problem[cwd] ?? null,
     discoverSessionId: () => ({ cancel: () => {} }),
     createHookAttention: () => ({ handle: () => {}, stop: () => {} }),
     readTranscript: () => [],
@@ -141,6 +144,7 @@ beforeEach(() => {
   state.spawnMode = {};
   state.warmed = [];
   state.broadcasts = 0;
+  state.problem = {};
 });
 
 describe("the marker", () => {
@@ -376,5 +380,75 @@ describe("a quit while the restore waits for a backend", () => {
     await restoring;
     expect(state.spawns).toEqual([]);
     expect(openOf("c")).toBe(true);
+  });
+});
+
+describe("a contact that can't start", () => {
+  // Its folder deleted, or its CLI not installed: a spawn would only exit at once.
+  it("stays stopped from the restore's first list, with its reason, and is never spawned", async () => {
+    state.problem["/p/shop"] = "Its folder is gone: /p/shop";
+    state.problem["/p/portal"] = "OpenCode isn't installed.";
+    const manager = loaded({ ...A, open: true }, { ...B, open: true }, { ...C, open: true });
+
+    const list = await manager.restoreOpenContacts();
+
+    expect(list.map((i) => [i.id, i.status, i.startError])).toEqual([
+      ["a", "stopped", "Its folder is gone: /p/shop"],
+      ["b", "running", undefined],
+      ["c", "stopped", "OpenCode isn't installed."],
+    ]);
+    expect(state.spawns.map((s) => s.cwd)).toEqual(["/p/billing"]);
+    // Not tried again at the next launch.
+    expect(openOf("a")).toBeUndefined();
+    expect(openOf("c")).toBeUndefined();
+  });
+
+  it("gives its reason to a Start too", () => {
+    state.problem["/p/shop"] = "Its folder is gone: /p/shop";
+    const manager = loaded(A);
+
+    const info = manager.startInstance("a");
+
+    expect(info?.status).toBe("stopped");
+    expect(info?.startError).toBe("Its folder is gone: /p/shop");
+    expect(state.spawns).toEqual([]);
+  });
+
+  it("starts as ever once the problem is fixed, and the reason goes", () => {
+    state.problem["/p/shop"] = "Its folder is gone: /p/shop";
+    const manager = loaded(A);
+    manager.startInstance("a");
+
+    state.problem["/p/shop"] = undefined;
+    const info = manager.startInstance("a");
+
+    expect(info?.status).toBe("running");
+    expect(info?.startError).toBeUndefined();
+    expect(info?.sessionId).toBe("s-a");
+  });
+});
+
+describe("the preparation at app start", () => {
+  it("reads the contacts and starts each backend's preparation before the window asks", async () => {
+    // OpenCode's login-shell read then overlaps the window's own start instead of
+    // holding up the first list.
+    // Earlier tests' preparations are done first.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    state.warmed = [];
+    state.saved = [{ ...A }, { ...C, open: true }];
+    const manager = new ProcessManager();
+
+    manager.prepareSavedContacts();
+    expect(state.warmed).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(state.warmed).toEqual(["claude ready", "opencode ready"]);
+
+    // The window's load later finds them there, once each.
+    expect(manager.loadSavedContacts().map((i) => i.id)).toEqual(["a", "c"]);
+    const list = await manager.restoreOpenContacts();
+    expect(list.map((i) => [i.id, i.status])).toEqual([
+      ["a", "stopped"],
+      ["c", "running"],
+    ]);
   });
 });

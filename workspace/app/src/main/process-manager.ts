@@ -791,7 +791,18 @@ export class ProcessManager {
     }
   }
 
+  // The contacts, as the window loads them (load-contacts).
   loadSavedContacts(): InstanceInfo[] {
+    this.prepareSavedContacts();
+    return this.listInstances();
+  }
+
+  // The saved contacts into memory, each stopped, and each of their backends set to
+  // prepare what its first spawn needs. Called at app start, before the window
+  // exists, so OpenCode's login-shell read (a second and more with a real shell)
+  // overlaps the window's own start rather than holding up the restore the window
+  // waits for; and again by each load, which adds only contacts not there yet.
+  prepareSavedContacts() {
     const saved = loadContacts();
     // Whatever a backend's first spawn needs, prepared before anyone presses start.
     for (const name of new Set(saved.map((c) => c.backend ?? DEFAULT_BACKEND))) {
@@ -823,7 +834,6 @@ export class ProcessManager {
         });
       }
     }
-    return this.listInstances();
   }
 
   // Apply one drag: put `dragId` immediately before or after `targetId`, inside their
@@ -1208,17 +1218,23 @@ export class ProcessManager {
         `[alert-hook] ${id.slice(0, 8)} spawned without alert hooks (server not listening or files unwritable)`
       );
     }
+    // Its folder gone or its CLI not installed: a spawn would only exit at once, with
+    // no reason shown, after the contact had shown running for an instant.
+    const problem = backend.startProblem?.(cwd) ?? null;
     const {
       command,
       args,
       env,
       sessionId: openedSessionId,
       refusal,
-    } = backend.spawn(cwd, opts ?? undefined, session);
+    } = problem
+      ? { command: backendName, args: [], env: {}, sessionId: undefined, refusal: problem }
+      : backend.spawn(cwd, opts ?? undefined, session);
 
-    // The backend won't run this CLI (OpenCode 1.x): nothing is spawned, and the
-    // contact stays stopped with the reason on its page. It keeps the session it had,
-    // so upgrading and starting again picks the conversation up where it was.
+    // The backend won't run this CLI (OpenCode 1.x), or it can't start here (above):
+    // nothing is spawned, and the contact stays stopped with the reason on its page.
+    // It keeps the session it had, so fixing that and starting again picks the
+    // conversation up where it was.
     if (refusal) {
       debugTrace(`[spawn] ${id.slice(0, 8)} refused: ${refusal}`);
       this.openIds.delete(id);

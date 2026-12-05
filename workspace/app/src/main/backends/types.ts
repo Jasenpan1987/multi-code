@@ -238,6 +238,15 @@ export interface Backend {
   readonly picksLatestSession?: boolean;
 
   /**
+   * Why a start in `cwd` can't launch anything, checked before `spawn`: its folder is
+   * gone, or the CLI isn't installed. One line for the contact's page, like a
+   * refusal; null when it can start. Spawned anyway, the CLI would only exit at once,
+   * and the contact would show running for an instant and then no reason (rough-edges
+   * QA, Bug 2). Optional.
+   */
+  startProblem?(cwd: string): string | null;
+
+  /**
    * Build the command line for a new instance. `opts` carries the alert wiring; a
    * backend ignores the fields that aren't its own. `session` picks the conversation; "latest" when absent.
    */
