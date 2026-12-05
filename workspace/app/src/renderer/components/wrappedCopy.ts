@@ -19,8 +19,9 @@
 // column short; a diff's lines are painted bands that stop before the end.
 //
 // So each break is judged from the two rows around it, by what the layout could
-// have made of one line. Rows drawn at an older width keep their breaks: wider ones
-// xterm itself wrapped when the window narrowed, narrower ones no longer look full.
+// have made of one line. Rows drawn at an older width keep their breaks: on a width
+// change the CLI redraws only the screen, and the rows above it stay as they were
+// laid out (and as xterm rewrapped them, when the screen narrowed).
 // Known limits (PRD Story 3, G-1302): two real lines join when the first ends at the
 // edge, or so near it that the next one's first word could not have fit after it; a
 // long word whose last part happens to fill its row to the edge takes the next word
@@ -37,6 +38,11 @@ export interface CopyRow {
   wrapped?: boolean;
   // xterm itself wrapped this row's line onto the next row.
   continued?: boolean;
+  // The column after the last cell anything was written to (a space counts; a cell
+  // the cursor only moved over doesn't). The row's width when absent.
+  contentEnd?: number;
+  // Drawn before the screen last changed width.
+  older?: boolean;
   // The column after the last cell the CLI painted a background on, 0 for none.
   backgroundEnd?: number;
 }
@@ -83,9 +89,6 @@ function glyphsOf(cells: string[]): Glyph[] {
 }
 
 const isBlank = (g: Glyph) => g.ch.trim() === "";
-
-// The blanks at the end of the text so far, its line breaks kept.
-const LINE_END_BLANKS = /[^\S\n]+$/;
 
 function shapeOf(row: CopyRow, cols: number): Shape {
   const glyphs = glyphsOf(row.cells);
@@ -146,60 +149,78 @@ function breakBetween(a: Shape, b: Shape): "" | " " | "\n" {
  */
 export function copyText(rows: CopyRow[], cols: number, startCol: number, endCol: number): string {
   const shapes = rows.map((row) => shapeOf(row, cols));
-  let text = "";
+  // Done lines, and the one being built; trimmed one at a time, so a selection of
+  // the whole scrollback takes no longer than its length.
+  const lines: string[] = [];
+  let line = "";
   rows.forEach((row, i) => {
     const from = i === 0 ? startCol : 0;
-    const to = i === rows.length - 1 ? endCol : cols;
+    let to = i === rows.length - 1 ? endCol : cols;
+    // Where xterm wraps a line on by itself, its copy leaves out the cells nothing
+    // was written to (the last column a wide character didn't fit in).
+    if (rows[i + 1]?.wrapped) to = Math.min(to, row.contentEnd ?? to);
     const part = row.cells.slice(from, to).join("");
     if (i === 0) {
-      text = part;
+      line = part;
       return;
     }
-    // A line xterm wrapped by itself is copied as xterm does, without the last
-    // column a wide character that didn't fit there left empty.
+    // A line xterm wrapped by itself is copied as xterm does.
     if (row.wrapped) {
-      if (shapes[i].firstWide && shapes[i].indent === 0) text = text.replace(/ $/, "");
-      text += part;
+      line += part;
       return;
     }
-    text = text.replace(LINE_END_BLANKS, "");
-    // Around a line xterm wrapped, the rows are from an older, wider screen.
-    const older = rows[i - 1].wrapped || row.continued;
-    const gap = older ? "\n" : breakBetween(shapes[i - 1], shapes[i]);
+    line = line.trimEnd();
+    const above = rows[i - 1];
+    // Rows from an older width, and around a line xterm rewrapped, keep their breaks.
+    const kept = above.older || row.older || above.wrapped || row.continued;
+    const gap = kept ? "\n" : breakBetween(shapes[i - 1], shapes[i]);
     if (gap === "\n") {
-      text += "\n" + part;
+      lines.push(line);
+      line = part;
       return;
     }
     const rest = part.trimStart();
-    text += gap === " " && text !== "" && rest !== "" ? " " + rest : rest;
+    line += gap === " " && line !== "" && rest !== "" ? " " + rest : rest;
   });
-  return text.replace(LINE_END_BLANKS, "").replace(/\u00a0/g, " ");
+  lines.push(line.trimEnd());
+  return lines.join("\n").replace(/\u00a0/g, " ");
 }
 
 /**
  * Rows `startRow` to `endRow` (inclusive, absolute in the buffer) as `copyText`
- * reads them, `cols` wide.
+ * reads them, `cols` wide; the rows above `drawnFrom` were drawn at an older width.
  */
-export function bufferRows(buffer: IBuffer, startRow: number, endRow: number, cols: number): CopyRow[] {
+export function bufferRows(
+  buffer: IBuffer,
+  startRow: number,
+  endRow: number,
+  cols: number,
+  drawnFrom = 0
+): CopyRow[] {
   const rows: CopyRow[] = [];
   const cell = buffer.getNullCell();
   for (let y = startRow; y <= endRow; y++) {
     const line = buffer.getLine(y);
     const cells: string[] = [];
     let backgroundEnd = 0;
+    let contentEnd = 0;
     for (let x = 0; x < cols; x++) {
       const c = line?.getCell(x, cell);
       if (!c) {
         cells.push(" ");
         continue;
       }
-      cells.push(c.getWidth() === 0 ? "" : c.getChars() || " ");
+      const chars = c.getChars();
+      cells.push(c.getWidth() === 0 ? "" : chars || " ");
+      if (chars !== "") contentEnd = x + c.getWidth();
       if (!c.isBgDefault()) backgroundEnd = x + 1;
     }
     rows.push({
       cells,
       wrapped: line?.isWrapped ?? false,
       continued: buffer.getLine(y + 1)?.isWrapped ?? false,
+      contentEnd,
+      older: y < drawnFrom,
       backgroundEnd,
     });
   }

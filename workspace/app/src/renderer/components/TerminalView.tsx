@@ -604,13 +604,38 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       // A Shift+click extends the selection in the mode it started in.
       if (e.button === 0 && !e.shiftKey) columnSelect = e.altKey;
     };
+    // Where the rows drawn at the screen's present width begin. On a width change the
+    // classic view redraws only the screen, from its top row: the rows above it stay
+    // as laid out for the old width, and keep their breaks.
+    let drawnCols = terminal.cols;
+    let drawnFrom: IMarker | undefined;
+    let widthChangedAway = false;
+    const markDrawnFrom = () => {
+      drawnFrom?.dispose();
+      drawnFrom = terminal.registerMarker(-terminal.buffer.active.cursorY);
+    };
+    const onWidthChange = terminal.onResize(({ cols }) => {
+      if (cols === drawnCols) return;
+      drawnCols = cols;
+      // A marker goes in the buffer shown; for the normal one, on the way back to it.
+      if (terminal.buffer.active.type === "normal") markDrawnFrom();
+      else widthChangedAway = true;
+    });
+    const onBufferChange = terminal.buffer.onBufferChange((buffer) => {
+      if (buffer.type !== "normal" || !widthChangedAway) return;
+      widthChangedAway = false;
+      markDrawnFrom();
+    });
     const copyUnwrapped = (e: ClipboardEvent) => {
       if (backend !== "claude" || columnSelect || !e.clipboardData) return;
       const buffer = terminal.buffer.active;
-      // 0-based columns and absolute buffer rows, the end column exclusive.
+      // 0-based columns and absolute buffer rows, the end column exclusive (whatever
+      // the typings say).
       const range = terminal.getSelectionPosition();
       if (buffer.type !== "normal" || !terminal.hasSelection() || !range) return;
-      const rows = bufferRows(buffer, range.start.y, range.end.y, terminal.cols);
+      // A marker whose row left the scrollback is gone, and so is everything older.
+      const from = Math.max(0, drawnFrom?.line ?? 0);
+      const rows = bufferRows(buffer, range.start.y, range.end.y, terminal.cols, from);
       e.clipboardData.setData("text/plain", copyText(rows, terminal.cols, range.start.x, range.end.x));
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -689,6 +714,9 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       container.removeEventListener("paste", typeLongPaste, true);
       container.removeEventListener("mousedown", noteSelectMode, true);
       container.removeEventListener("copy", copyUnwrapped, true);
+      onWidthChange.dispose();
+      onBufferChange.dispose();
+      drawnFrom?.dispose();
       container.removeEventListener("mousedown", notePress, true);
       container.removeEventListener("mouseup", clickToCaret);
     };

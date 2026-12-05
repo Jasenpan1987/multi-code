@@ -271,6 +271,35 @@ describe("bufferRows", () => {
     terminal.dispose();
   });
 
+  it("keeps a space written before a line xterm wrapped, not the cell a wide character left empty", async () => {
+    const copyOf = async (data: string) => {
+      const terminal = new Terminal({ cols: 4, rows: 4, allowProposedApi: true });
+      await new Promise<void>((resolve) => terminal.write(data, resolve));
+      const text = copyText(bufferRows(terminal.buffer.active, 0, 1, 4), 4, 0, 4);
+      terminal.dispose();
+      return text;
+    };
+    expect(await copyOf("abc 界")).toBe("abc 界");
+    expect(await copyOf("abc界")).toBe("abc界");
+  });
+
+  it("keeps the breaks of rows above the screen when its width changed", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const lines = ["  This is a separate line with its own ending", "  Another line.", ...Array(40).fill("  x")];
+    await new Promise<void>((resolve) => terminal.write(lines.join("\r\r\n"), resolve));
+    terminal.resize(48, 30);
+    // What TerminalView marks: the screen's top row, from which the CLI redraws.
+    const marker = terminal.registerMarker(-terminal.buffer.active.cursorY);
+    const buffer = terminal.buffer.active;
+    expect(copyText(bufferRows(buffer, 0, 1, 48, marker.line), 48, 0, 48)).toBe(lines.slice(0, 2).join("\n"));
+    // Drawn at the present width, the same two rows read as one line wrapped
+    // between words (the known limit of PRD Story 3).
+    expect(copyText(bufferRows(buffer, 0, 1, 48), 48, 0, 48)).toBe(
+      "  This is a separate line with its own ending Another line."
+    );
+    terminal.dispose();
+  });
+
   it("keeps the breaks of rows drawn on a wider screen, which xterm wrapped when it narrowed", async () => {
     const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
     await new Promise<void>((resolve) => terminal.write(CLI_OUTPUT, resolve));
