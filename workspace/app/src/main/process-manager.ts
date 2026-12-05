@@ -107,8 +107,8 @@ export type SecretaryEventListener = (
   event: SecretaryEvent | null
 ) => void;
 
-// Whether a write carries anything besides terminal focus reports and mouse motion
-// or wheel reports. Claude turns on focus reporting (`?1004h`,
+// Whether a write carries anything besides terminal focus reports, mouse motion or
+// wheel reports, and the terminal's replies to the CLI's queries. Claude turns on focus reporting (`?1004h`,
 // docs/timeline/2026-06-08_compose-box-ideation.md), so xterm sends `ESC [ I` /
 // `ESC [ O` down the same channel as keystrokes whenever its terminal gains or loses
 // focus, including when the builder comes back to the window. It also turns on
@@ -117,15 +117,34 @@ export type SecretaryEventListener = (
 // motion bit (32) set, and the wheel sends Cb 64 and up. None of those are the
 // builder acting on the session. A button press or release still counts: a click
 // can pick something in the TUI.
+//
+// Nor are xterm's own answers to the CLI's queries, which go down the same channel
+// (forwardToSession): Claude asks about the terminal at startup (XTVERSION, DECRQM
+// 2026 for synchronized output). The answers are device attributes, cursor position, mode and status reports, and DCS
+// or OSC strings (XTVERSION, colours). A cursor position report reads the same as
+// Shift or Ctrl+F3 (`ESC [ 1 ; 2 R`), which then counts as nothing either; neither
+// CLI binds it.
 const ESC = "\x1b";
 const SGR_MOUSE_REPORT = new RegExp(`${ESC}\\[<(\\d+);\\d+;\\d+[Mm]`, "g");
 const MOUSE_MOTION_OR_WHEEL = 32 | 64;
+const TERMINAL_REPLY = new RegExp(
+  [
+    `${ESC}\\[[?>][\\d;]*c`,
+    `${ESC}\\[\\??\\d+;\\d+R`,
+    `${ESC}\\[\\??\\d+;\\d+\\$y`,
+    `${ESC}\\[[03]n`,
+    `${ESC}P[^${ESC}]*${ESC}\\\\`,
+    `${ESC}\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\)`,
+  ].join("|"),
+  "g"
+);
 
 function carriesInput(data: string): boolean {
   return (
     data
       .replaceAll("\x1b[I", "")
       .replaceAll("\x1b[O", "")
+      .replace(TERMINAL_REPLY, "")
       .replace(SGR_MOUSE_REPORT, (report, cb: string) =>
         Number(cb) & MOUSE_MOTION_OR_WHEEL ? "" : report
       ) !== ""

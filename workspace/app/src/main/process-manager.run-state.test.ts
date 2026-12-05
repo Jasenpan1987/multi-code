@@ -106,8 +106,44 @@ describe("what makes a session count as working", () => {
     expect(manager.infoOf(id)?.runState).toBe("idle");
   });
 
+  // Claude asks the terminal about itself at startup (XTVERSION, DECRQM 2026 for
+  // synchronized output), and xterm answers through the same channel as keys.
+  const replies = [
+    ["device attributes", "\x1b[?1;2c"],
+    ["secondary device attributes", "\x1b[>0;276;0c"],
+    ["a cursor position", "\x1b[12;40R"],
+    ["a mode report", "\x1b[?2026;2$y"],
+    ["a status report", "\x1b[0n"],
+    ["XTVERSION", "\x1bP>|xterm.js(5.5.0)\x1b\\"],
+    ["a colour, ending in ST", "\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\"],
+    ["a colour, ending in BEL", "\x1b]10;rgb:ffff/ffff/ffff\x07"],
+    ["several at once", "\x1b[?2026;2$y\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?1;2c"],
+  ];
+
+  it.each(replies)("the terminal's own reply leaves it idle: %s", (_name, data) => {
+    const manager = new ProcessManager();
+    const id = idleSession(manager);
+
+    manager.writeToInstance(id, data);
+
+    expect(manager.infoOf(id)?.runState).toBe("idle");
+    expect(spawns.at(-1)?.written).toEqual([data]);
+  });
+
+  it("a session that has just started stays starting through the terminal's replies", () => {
+    const manager = new ProcessManager();
+    const { id } = manager.createInstance("/p/shop", undefined, "claude");
+
+    for (const [, data] of replies) manager.writeToInstance(id, data);
+    manager.writeToInstance(id, "\x1b[I");
+
+    expect(manager.infoOf(id)?.runState).toBe("starting");
+    expect(manager.unfinishedInstances()).toEqual([]);
+  });
+
   it.each([
     ["a typed key", "h"],
+    ["a key alongside a terminal reply", "\x1b[?1;2cy"],
     ["Esc", "\x1b"],
     ["Enter", "\r"],
     ["a click, which can pick something in the TUI", "\x1b[<0;42;13M"],
