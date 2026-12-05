@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { spawnSync } from "child_process";
-import { claudeBackend, findClaudeCli } from "./claude";
+import { claudeBackend, claudeStartProblem, findClaudeCli } from "./claude";
 import { backendAvailability } from "./index";
 import {
   buildOpencodeSpawn,
@@ -15,6 +15,7 @@ import {
   opencodeBackend,
   opencodeBaseEnv,
   opencodeRefusal,
+  opencodeStartProblem,
   opencodeVersion,
   parseOpencodeVersion,
   pidAlive,
@@ -556,5 +557,39 @@ describe("claude spawn with session options", () => {
       "--settings",
       "/tmp/alert-settings.json",
     ]);
+  });
+});
+
+// Why a start can't launch anything, checked before the spawn, so the contact stays
+// stopped with the reason on its page instead of running for an instant and exiting
+// with none (rough-edges QA, Bug 2).
+describe("start problems", () => {
+  const gone = path.join(freshCwd, "deleted-meanwhile");
+
+  it("Claude: a folder that is gone, then a CLI that isn't installed", () => {
+    expect(claudeStartProblem(gone, () => "/usr/local/bin/claude")).toBe(
+      `Its folder is gone: ${gone}. Put it back, or remove this session.`
+    );
+    expect(claudeStartProblem(freshCwd, () => null)).toMatch(/^Claude Code isn't installed/);
+    expect(claudeStartProblem(freshCwd, () => "/usr/local/bin/claude")).toBeNull();
+  });
+
+  it("a file where the folder was counts as gone", () => {
+    const file = path.join(freshCwd, "a-file");
+    fs.writeFileSync(file, "");
+    expect(claudeStartProblem(file, () => "/usr/local/bin/claude")).toMatch(/^Its folder is gone/);
+  });
+
+  it("OpenCode: a folder that is gone, then a CLI that isn't installed", () => {
+    expect(opencodeStartProblem(gone, fakeHost())).toMatch(/^Its folder is gone/);
+    expect(opencodeStartProblem(freshCwd, fakeHost({ binary: () => null }))).toMatch(
+      /^OpenCode isn't installed/
+    );
+    expect(opencodeStartProblem(freshCwd, fakeHost())).toBeNull();
+  });
+
+  it("the backends check the real machine through the same functions", () => {
+    expect(claudeBackend.startProblem?.(gone)).toMatch(/^Its folder is gone/);
+    expect(opencodeBackend.startProblem?.(gone)).toMatch(/^Its folder is gone/);
   });
 });

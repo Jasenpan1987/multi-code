@@ -12,7 +12,7 @@ import { ClaudeHookAttention, ClaudeWorkingWatch } from "./claudeHooks";
 import { readBuilderTurn, readClaudeFirstMessage, readClaudeRecentTurns } from "./claudeTranscript";
 import { noTurns } from "./recentTurns";
 import type { ContextUsage } from "../../shared/types";
-import { resolvePath } from "./resolvePath";
+import { missingFolderReason, resolvePath } from "./resolvePath";
 import { INSTANCE_ENV, SPAWN_ENV, withUtf8Locale } from "./instance-env";
 
 const HOME = process.env.HOME || "";
@@ -380,6 +380,18 @@ export function findClaudeCli(
   return null;
 }
 
+// Why a Claude session can't start in `cwd` (Backend.startProblem): its folder is
+// gone, or there is no `claude` to run (findClaudeCli).
+export function claudeStartProblem(
+  cwd: string,
+  findCli: () => string | null = () => findClaudeCli()
+): string | null {
+  const folder = missingFolderReason(cwd);
+  if (folder) return folder;
+  if (findCli()) return null;
+  return "Claude Code isn't installed: no `claude` command was found. Install it, then start this session again.";
+}
+
 // The registry status of a running claude: `idle`, `busy`, `waiting`, `shell`, or
 // null when the entry can't be read. Read only to confirm a `Stop` the CLI
 // reported through a hook (see claudeHooks.ts), never as an event source.
@@ -436,6 +448,8 @@ class ClaudeSessionDiscovery implements SessionDiscovery {
 export const claudeBackend: Backend = {
   name: "claude",
   keepsSecretaryEvents: true,
+
+  startProblem: (cwd) => claudeStartProblem(cwd),
 
   spawn(cwd: string, opts?: SpawnOptions, session?: SessionStart): SpawnConfig {
     // forkSession checked the transcript; gone since, the fork is refused rather than

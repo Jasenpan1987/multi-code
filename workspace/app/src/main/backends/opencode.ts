@@ -13,6 +13,7 @@ import type {
   SpawnOptions,
 } from "./types";
 import { OpencodeAttention } from "./opencodeAttention";
+import { missingFolderReason } from "./resolvePath";
 import { debugTrace } from "../debug-trace";
 import { OPENCODE_UPGRADE_COMMAND } from "../../shared/types";
 import { ALERT_FILE_ENV, INSTANCE_ENV, SPAWN_ENV, withUtf8Locale } from "./instance-env";
@@ -278,6 +279,20 @@ export const defaultOpencodeSpawnHost: OpencodeSpawnHost = {
   readFile: (file) => fs.readFileSync(file, "utf8"),
 };
 
+// Why an OpenCode session can't start in `cwd` (Backend.startProblem): its folder is
+// gone, or there is no `opencode` to run. The folder first: reading the env may wait
+// on the login shell, as the spawn right after it would anyway. A 1.x binary is the
+// spawn's refusal, which knows the version.
+export function opencodeStartProblem(
+  cwd: string,
+  host: OpencodeSpawnHost = defaultOpencodeSpawnHost
+): string | null {
+  const folder = missingFolderReason(cwd);
+  if (folder) return folder;
+  if (host.binary(host.env())) return null;
+  return `OpenCode isn't installed: no \`opencode\` command was found. Install it with: ${OPENCODE_UPGRADE_COMMAND}`;
+}
+
 // The session a spawn opens. Always named, so the contact owns it from its first
 // moment and discovery never has to guess (a "fork" never reaches here: OpenCode
 // forks through its service first and starts the copy as "own"):
@@ -335,6 +350,7 @@ export function buildOpencodeSpawn(
 export const opencodeBackend: Backend = {
   name: "opencode",
   keepsSecretaryEvents: true,
+  startProblem: (cwd) => opencodeStartProblem(cwd),
   // After the env, from the database the TUI will open (sessionIdFor).
   picksLatestSession: true,
 
