@@ -218,11 +218,12 @@ export function ContactList({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<{ key: string; before: boolean } | null>(null);
   // The bubble beside the row or header under the pointer, in viewport coordinates:
-  // a row's full name, when the sidebar cuts it short; a project's name, bold, and
-  // its folder.
+  // a row's full name, when the sidebar cuts it short; for a header, the project by
+  // its folder, whose name and lines are read as it is drawn, so a fold under the
+  // pointer shows at once.
   const [nameTip, setNameTip] = useState<{
-    title?: string;
     lines: string[];
+    project?: string;
     left: number;
     top: number;
   } | null>(null);
@@ -643,6 +644,8 @@ export function ContactList({
           className={`group-head${section === "running" ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
           role="button"
           aria-expanded={!g.folded}
+          // What the bubble shows, for a screen reader.
+          aria-description={headerTitle(g.cwd, g.holdsSelected)}
           // The project and its folder in a bubble rather than a title, so they show
           // at once and without a second tooltip; not over "+", which has its own.
           onMouseOver={(e) => {
@@ -650,14 +653,9 @@ export function ContactList({
               setNameTip(null);
               return;
             }
-            if (nameTip?.title !== undefined && nameTip.lines[0] === g.cwd) return;
+            if (nameTip?.project === g.cwd) return;
             const head = e.currentTarget.getBoundingClientRect();
-            setNameTip({
-              title: g.name,
-              lines: headerTitle(g.cwd, g.holdsSelected).split("\n"),
-              left: head.right,
-              top: head.top + head.height / 2,
-            });
+            setNameTip({ lines: [], project: g.cwd, left: head.right, top: head.top + head.height / 2 });
           }}
           onMouseLeave={() => setNameTip(null)}
           onClick={() => void updateFold((f) => toggleProjectFold(f, g.cwd))}
@@ -723,6 +721,18 @@ export function ContactList({
   };
 
   const stoppedUnread = grouped.stopped.reduce((n, g) => n + g.unread, 0);
+
+  // The bubble as drawn: a header's from its project as it is now.
+  const tipProject = nameTip?.project !== undefined ? groupAt(nameTip.project) : undefined;
+  const tip =
+    nameTip &&
+    (nameTip.project === undefined
+      ? { ...nameTip, title: undefined }
+      : tipProject && {
+          ...nameTip,
+          title: tipProject.name,
+          lines: headerTitle(tipProject.cwd, tipProject.holdsSelected).split("\n"),
+        });
 
   // The open menu's items.
   const menuItems = (menu: Menu): ContextMenuItem[] => {
@@ -844,14 +854,10 @@ export function ContactList({
         </button>
       </div>
 
-      {nameTip && (
-        <div
-          className="name-tip"
-          style={{ left: nameTip.left, top: nameTip.top }}
-          aria-hidden="true"
-        >
-          {nameTip.title && <strong className="name-tip-title">{nameTip.title}</strong>}
-          {nameTip.lines.map((line, i) => (
+      {tip && (
+        <div className="name-tip" style={{ left: tip.left, top: tip.top }} aria-hidden="true">
+          {tip.title && <strong className="name-tip-title">{tip.title}</strong>}
+          {tip.lines.map((line, i) => (
             <div key={i}>{line}</div>
           ))}
         </div>
