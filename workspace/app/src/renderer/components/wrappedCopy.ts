@@ -14,9 +14,12 @@
 // that fits on a row moves to the next one whole; a word longer than a row (a path, a
 // URL, a hash, a run of Chinese) starts where it fits best and is cut at the last
 // column, or one before it when the next character is wide; the rows after the first
-// are indented (2 columns in a message or a code block, 4 in a list item). The
-// builder's own message is painted as a band to the row's end, its text stopping one
-// column short; a diff's lines are painted bands that stop before the end.
+// are indented (2 columns in a message or a code block, 4 in a list item). A row
+// after one whose last word ends at the edge holds one column less: the CLI starts it
+// with the space between the two, out of sight, so a long word is cut there one
+// column short of the edge (Claude Code 2.1.337 at 40 and 44 columns). The builder's
+// own message is painted as a band to the row's end, its text stopping one column
+// short; a diff's lines are painted bands that stop before the end.
 //
 // So each break is judged from the two rows around it, by what the layout could
 // have made of one line. Rows drawn at an older width keep their breaks: on a width
@@ -25,7 +28,10 @@
 // Known limits (PRD Story 3, G-1302): two real lines join when the first ends at the
 // edge, or so near it that the next one's first word could not have fit after it; a
 // long word whose last part happens to fill its row to the edge takes the next word
-// with it, no space between.
+// with it, no space between, and so does a word exactly one column shorter than a
+// row right after a row that ends at the edge; a long word whose last part happens to
+// end a column short of the edge, right under a row it was cut from, reads as a new
+// word.
 
 import type { IBuffer } from "@xterm/xterm";
 
@@ -43,6 +49,8 @@ export interface CopyRow {
   contentEnd?: number;
   // Drawn before the screen last changed width.
   older?: boolean;
+  // Above or below the selection: read only to judge the breaks next to it.
+  outside?: boolean;
   // The column after the last cell the CLI painted a background on, 0 for none.
   backgroundEnd?: number;
 }
@@ -63,6 +71,9 @@ interface Shape {
   firstWord: number;
   lastWord: number;
   firstWide: boolean;
+  lastWide: boolean;
+  // The row's text is one word.
+  oneWord: boolean;
   first: string;
   last: string;
   // The row's text from its first character on.
@@ -97,7 +108,21 @@ function shapeOf(row: CopyRow, cols: number): Shape {
   const boxed = painted > 0 && painted < cols;
   const firstAt = glyphs.findIndex((g) => !isBlank(g));
   if (firstAt < 0) {
-    return { blank: true, indent: 0, end: 0, firstWord: 0, lastWord: 0, firstWide: false, first: "", last: "", lead: "", edge, boxed };
+    return {
+      blank: true,
+      indent: 0,
+      end: 0,
+      firstWord: 0,
+      lastWord: 0,
+      firstWide: false,
+      lastWide: false,
+      oneWord: false,
+      first: "",
+      last: "",
+      lead: "",
+      edge,
+      boxed,
+    };
   }
   let lastAt = glyphs.length - 1;
   while (isBlank(glyphs[lastAt])) lastAt--;
@@ -114,6 +139,8 @@ function shapeOf(row: CopyRow, cols: number): Shape {
     firstWord,
     lastWord,
     firstWide: first.width === 2,
+    lastWide: last.width === 2,
+    oneWord: firstWord === last.col + last.width - first.col,
     first: first.ch,
     last: last.ch,
     lead: glyphs.slice(firstAt).map((g) => g.ch).join(""),
@@ -122,85 +149,124 @@ function shapeOf(row: CopyRow, cols: number): Shape {
   };
 }
 
+type Gap = "" | " " | "\n";
+
 /**
  * What stands between row `a` and the row `b` under it in the copied text: nothing
  * (a word the edge cut), a space (a line wrapped between two words) or a line break.
+ * `edge` is where a full row `a` ends; `c` is the row under `b`, if known.
  */
-function breakBetween(a: Shape, b: Shape): "" | " " | "\n" {
+// Row `b` starts something new rather than going on from row `a`.
+function startsAnew(a: Shape, b: Shape): boolean {
   // Blank rows, and a row back at the left edge, start something new.
-  if (a.blank || b.blank || b.indent === 0) return "\n";
-  if (a.boxed || b.boxed) return "\n";
-  if (BORDER.test(a.last) || BORDER.test(b.first) || MARKER.test(b.lead)) return "\n";
-  // Cut mid-word: the row is full, and the word across the break is too wide to
-  // have moved down whole.
-  const full = a.end >= a.edge || (a.end === a.edge - 1 && b.firstWide);
-  if (full && a.lastWord + b.firstWord > b.edge - b.indent) return "";
+  if (a.blank || b.blank || b.indent === 0) return true;
+  if (a.boxed || b.boxed) return true;
+  return BORDER.test(a.last) || BORDER.test(b.first) || MARKER.test(b.lead);
+}
+
+function breakBetween(a: Shape, b: Shape, edge: number, c: Shape | undefined): Gap {
+  if (startsAnew(a, b)) return "\n";
+  const atEdge = a.end >= edge;
+  if (atEdge || (a.end === edge - 1 && b.firstWide)) {
+    // A word ended at the edge and the next, too long for a row, was cut a column
+    // short (not between two wide characters: Chinese runs on without spaces), or
+    // two when a wide character from the row below didn't fit in the last one.
+    const wideBelow = c !== undefined && !startsAnew(b, c) && c.firstWide;
+    const cutShort =
+      (b.end === b.edge - 1 && !(a.lastWide && b.firstWide)) || (b.end === b.edge - 2 && wideBelow);
+    if (atEdge && b.oneWord && cutShort) return " ";
+    // Cut mid-word: the word across the break is too wide to have moved down whole.
+    if (a.lastWord + b.firstWord > b.edge - b.indent) return "";
+  }
   // Wrapped between words: the next row's first word could not have fit after this
   // row's last character.
-  if (a.end + 1 + b.firstWord > a.edge) return " ";
+  if (a.end + 1 + b.firstWord > edge) return " ";
   return "\n";
 }
 
 /**
- * The text of a selection over `rows`, from column `startCol` of the first row to
- * column `endCol` (exclusive) of the last, as it was written: a line the CLI broke
- * only at the screen's edge comes back as one line, the next row's indent dropped.
- * Each line's trailing blanks go, as xterm's own copy drops empty cells.
+ * The text of a selection over `rows`, from column `startCol` of its first row to
+ * column `endCol` (exclusive) of its last, rows marked `outside` left out: a line the
+ * CLI broke only at the screen's edge comes back as one line, the next row's indent
+ * dropped. Each line's trailing blanks go, as xterm's own copy drops empty cells.
  */
 export function copyText(rows: CopyRow[], cols: number, startCol: number, endCol: number): string {
   const shapes = rows.map((row) => shapeOf(row, cols));
+  // What stands before each row, "wrap" where xterm itself wrapped the line on. Read
+  // top down, as each row's edge depends on the break above it.
+  const gaps: (Gap | "wrap")[] = [];
+  let edge = shapes[0]?.edge ?? cols;
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const above = rows[i - 1];
+    let gap: Gap | "wrap";
+    if (row.wrapped) gap = "wrap";
+    // Rows from an older width, and around a line xterm rewrapped, keep their breaks.
+    else if (above.older || row.older || above.wrapped || row.continued) gap = "\n";
+    else gap = breakBetween(shapes[i - 1], shapes[i], edge, shapes[i + 1]);
+    gaps[i] = gap;
+    // After a word that ended at the edge, the row holds one column less.
+    edge = gap === " " && shapes[i - 1].end >= edge ? shapes[i].edge - 1 : shapes[i].edge;
+  }
+  const first = rows.findIndex((row) => !row.outside);
+  if (first < 0) return "";
+  let last = rows.length - 1;
+  while (rows[last].outside) last--;
   // The lines done, and the one being built in the pieces its rows gave; only its
   // last pieces can end in blanks, so trimming it costs no more than they are long.
   const lines: string[] = [];
   let pieces: string[] = [];
   const trimLine = () => {
     while (pieces.length > 0) {
-      const last = pieces[pieces.length - 1].trimEnd();
-      if (last !== "") {
-        pieces[pieces.length - 1] = last;
+      const end = pieces[pieces.length - 1].trimEnd();
+      if (end !== "") {
+        pieces[pieces.length - 1] = end;
         return;
       }
       pieces.pop();
     }
   };
-  rows.forEach((row, i) => {
-    const from = i === 0 ? startCol : 0;
-    let to = i === rows.length - 1 ? endCol : cols;
+  for (let i = first; i <= last; i++) {
+    const row = rows[i];
+    const from = i === first ? startCol : 0;
+    let to = i === last ? endCol : cols;
     // Where xterm wraps a line on by itself, its copy leaves out the cells nothing
     // was written to (the last column a wide character didn't fit in).
     if (rows[i + 1]?.wrapped) to = Math.min(to, row.contentEnd ?? to);
     const part = row.cells.slice(from, to).join("");
-    if (i === 0) {
+    if (i === first) {
       pieces = [part];
-      return;
+      continue;
     }
+    const gap = gaps[i];
     // A line xterm wrapped by itself is copied as xterm does.
-    if (row.wrapped) {
+    if (gap === "wrap") {
       pieces.push(part);
-      return;
+      continue;
     }
     trimLine();
-    const above = rows[i - 1];
-    // Rows from an older width, and around a line xterm rewrapped, keep their breaks.
-    const kept = above.older || row.older || above.wrapped || row.continued;
-    const gap = kept ? "\n" : breakBetween(shapes[i - 1], shapes[i]);
     if (gap === "\n") {
       lines.push(pieces.join(""));
       pieces = [part];
-      return;
+      continue;
     }
     const rest = part.trimStart();
     if (gap === " " && pieces.length > 0 && rest !== "") pieces.push(" ");
     pieces.push(rest);
-  });
+  }
   trimLine();
   lines.push(pieces.join(""));
   return lines.join("\n").replace(/\u00a0/g, " ");
 }
 
+// How far above a selection its context is read: back to a blank row, at most this.
+const CONTEXT_ROWS = 200;
+
 /**
  * Rows `startRow` to `endRow` (inclusive, absolute in the buffer) as `copyText`
  * reads them, `cols` wide; the rows above `drawnFrom` were drawn at an older width.
+ * With them, marked `outside`, the rows above back to a blank one and the row below:
+ * a break is judged from the rows around it.
  */
 export function bufferRows(
   buffer: IBuffer,
@@ -209,9 +275,8 @@ export function bufferRows(
   cols: number,
   drawnFrom = 0
 ): CopyRow[] {
-  const rows: CopyRow[] = [];
   const cell = buffer.getNullCell();
-  for (let y = startRow; y <= endRow; y++) {
+  const readRow = (y: number, outside: boolean): CopyRow => {
     const line = buffer.getLine(y);
     const cells: string[] = [];
     let backgroundEnd = 0;
@@ -227,14 +292,23 @@ export function bufferRows(
       if (chars !== "") contentEnd = x + c.getWidth();
       if (!c.isBgDefault()) backgroundEnd = x + 1;
     }
-    rows.push({
+    return {
       cells,
       wrapped: line?.isWrapped ?? false,
       continued: buffer.getLine(y + 1)?.isWrapped ?? false,
       contentEnd,
       older: y < drawnFrom,
+      outside,
       backgroundEnd,
-    });
+    };
+  };
+  const above: CopyRow[] = [];
+  for (let y = startRow - 1; y >= 0 && above.length < CONTEXT_ROWS; y--) {
+    if ((buffer.getLine(y)?.translateToString(true).trim() ?? "") === "") break;
+    above.unshift(readRow(y, true));
   }
+  const rows = [...above];
+  for (let y = startRow; y <= endRow; y++) rows.push(readRow(y, false));
+  if (endRow + 1 < buffer.length) rows.push(readRow(endRow + 1, true));
   return rows;
 }

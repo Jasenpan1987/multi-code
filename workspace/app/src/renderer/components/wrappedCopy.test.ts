@@ -12,12 +12,12 @@ const COLS = 60;
 const WIDE = /[⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/;
 
 /** A screen row as xterm holds it; `band` paints it to the row's end. */
-function row(text: string, painted: "band" | number = 0): CopyRow {
+function row(text: string, painted: "band" | number = 0, cols = COLS): CopyRow {
   const cells: string[] = [];
   for (const ch of text) cells.push(...(WIDE.test(ch) ? [ch, ""] : [ch]));
-  if (cells.length > COLS) throw new Error(`wider than the screen: ${text}`);
-  while (cells.length < COLS) cells.push(" ");
-  return { cells, backgroundEnd: painted === "band" ? COLS : painted };
+  if (cells.length > cols) throw new Error(`wider than the screen: ${text}`);
+  while (cells.length < cols) cells.push(" ");
+  return { cells, backgroundEnd: painted === "band" ? cols : painted };
 }
 
 const copyAll = (rows: CopyRow[]) => copyText(rows, COLS, 0, COLS);
@@ -210,6 +210,96 @@ describe("copyText", () => {
     expect(copyAll([first, second])).toBe("x".repeat(COLS) + "yy more");
   });
 
+  // After a row whose last word ends at the edge, the CLI starts the next row with
+  // the space between them, out of sight: that row holds one column less. A word too
+  // long for a row is cut there, one column short of the edge (QA, Bug 1).
+  it("joins a long path that starts after a row ending at the edge (40 columns)", () => {
+    const rows = [
+      "⏺ Please look at the file called exactly",
+      "  /Users/example/code/work/some-really-",
+      "  long-project-name/src/index.ts for the",
+      "  bug, and then the next line of this",
+      "  reply follows here.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(rows, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly /Users/example/code/work/some-really-long-project-name/src/index.ts for the bug, and then the next line of this reply follows here."
+    );
+  });
+
+  it("joins a long path that starts after a row ending at the edge (44 columns)", () => {
+    const rows = [
+      "⏺ The routes are defined elsewhere. See also",
+      "  /Users/example/code/work/acme-corp-api-pa",
+      "  yments-gateway/src/index.ts for the",
+      "  routes, and the tests next to it.",
+    ].map((t) => row(t, 0, 44));
+    expect(copyText(rows, 44, 0, 44)).toBe(
+      "⏺ The routes are defined elsewhere. See also /Users/example/code/work/acme-corp-api-payments-gateway/src/index.ts for the routes, and the tests next to it."
+    );
+  });
+
+  it("joins Chinese, and a word going on in Chinese, that start after a row ending at the edge", () => {
+    // The Chinese row holds 37 columns: 18 characters, the last column left empty.
+    const chinese = [
+      "⏺ Please look at the file called exactly",
+      "  这是一段很长的中文句子用来测试中文在",
+      "  终端里面换行的时候会不会被截断以及复制",
+      "  的时候会不会多出换行符号来 and then",
+      "  more.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(chinese, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly 这是一段很长的中文句子用来测试中文在终端里面换行的时候会不会被截断以及复制的时候会不会多出换行符号来 and then more."
+    );
+    const mixed = [
+      "⏺ Please look at the file called exactly",
+      "  " + "x".repeat(37),
+      "  界rest and more words.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(mixed, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly " + "x".repeat(37) + "界rest and more words."
+    );
+  });
+
+  it("reads a wide character under a word as its going on only from a row that can continue it", () => {
+    // The row below starts a block of its own: the word ends on the second row.
+    const rows = [
+      row("⏺ Please look at the file called xxxquux", 0, 40),
+      row("  " + "x".repeat(36), 0, 40),
+      { ...row("界 is separate", 0, 40), outside: true },
+    ];
+    expect(copyText(rows, 40, 0, 40)).toBe("⏺ Please look at the file called xxxquux" + "x".repeat(36));
+  });
+
+  it("keeps the space before a Chinese run after a word that ends in a wide character at the edge", () => {
+    const rows = [
+      "⏺ Please look at the file called now x界",
+      "  " + "漢".repeat(18),
+      "  " + "漢".repeat(3),
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(rows, 40, 0, 40)).toBe("⏺ Please look at the file called now x界 " + "漢".repeat(21));
+  });
+
+  it("reads the row after one ending at the edge as one column narrower", () => {
+    // "hhh" would have fit on the second row at the full width.
+    const rows = [
+      "⏺ Please look at the file called exactly",
+      "  aaaa bbbb cccc dddd eeee ffff gggg",
+      "  hhh zz end.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(rows, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly aaaa bbbb cccc dddd eeee ffff gggg hhh zz end."
+    );
+  });
+
+  it("joins a path selected on its own from the row one column short, reading the row above", () => {
+    const rows = [
+      { ...row("⏺ Please look at the file called exactly", 0, 40), outside: true },
+      row("  /Users/example/code/work/some-really-", 0, 40),
+      row("  long-project-name/src/index.ts for the", 0, 40),
+    ];
+    expect(copyText(rows, 40, 2, 32)).toBe("/Users/example/code/work/some-really-long-project-name/src/index.ts");
+  });
+
   // Known limit: a word that ends exactly at the edge of the row it fills reads as cut
   // there, and takes the next word with it.
   it("joins the next word to a long word that ends exactly at the edge", () => {
@@ -248,7 +338,31 @@ const CLI_OUTPUT = [
   "\x1b[3G点才行",
 ].join("\r\r\n");
 
+// Claude Code 2.1.337 at 40 columns: a row that ends at the edge, then a path.
+const CLI_OUTPUT_40 = [
+  "\x1b[38;5;231m⏺\x1b[3G\x1b[39mPlease\x1b[10Glook\x1b[15Gat\x1b[18Gthe\x1b[22Gfile\x1b[27Gcalled\x1b[34Gexactly",
+  "\x1b[3G/Users/example/code/work/some-really-",
+  "\x1b[3Glong-project-name/src/index.ts\x1b[34Gfor\x1b[38Gthe",
+  "\x1b[3Gbug,\x1b[8Gand\x1b[12Gthen\x1b[17Gthe\x1b[21Gnext\x1b[26Gline\x1b[31Gof\x1b[34Gthis",
+  "\x1b[3Greply\x1b[9Gfollows\x1b[17Ghere.",
+  "",
+].join("\r\r\n");
+
 describe("bufferRows", () => {
+  it("reads the rows above a selection as context, so a path selected alone copies whole", async () => {
+    const terminal = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+    await new Promise<void>((resolve) => terminal.write(CLI_OUTPUT_40, resolve));
+    const buffer = terminal.buffer.active;
+    // From the path's "/" (row 1) to the end of "index.ts" (row 2).
+    const rows = bufferRows(buffer, 1, 2, 40);
+    expect(rows[0].outside).toBe(true);
+    expect(copyText(rows, 40, 2, 32)).toBe("/Users/example/code/work/some-really-long-project-name/src/index.ts");
+    expect(copyText(bufferRows(buffer, 0, 4, 40), 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly /Users/example/code/work/some-really-long-project-name/src/index.ts for the bug, and then the next line of this reply follows here."
+    );
+    terminal.dispose();
+  });
+
   it("reads the CLI's rows from xterm so that each line copies whole", async () => {
     const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
     await new Promise<void>((resolve) => terminal.write(CLI_OUTPUT, resolve));
