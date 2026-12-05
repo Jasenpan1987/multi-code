@@ -1,6 +1,6 @@
 # PRD: Projects
 
-**Version:** 1.5
+**Version:** 1.6
 **Last Updated:** 2026-12-05
 **Status:** approved
 **Owner:** Jasen
@@ -142,6 +142,7 @@ and each project's sessions sit together.
 **Acceptance Criteria:**
 - [ ] A project is the folder a session runs in. All sessions in one folder are under one header with the folder's name. ⚠️ Assumption: the folder's name, not renamable (G-1202).
 - [ ] A session whose folder is a linked git worktree (Claude's `--worktree`, `git worktree add`, or any other) belongs to the project of its repository's main folder, the main working tree, as if it ran there. Its row shows the worktree's folder name in small grey after the session's name (`⑂ feature-auth`). A bare repository's worktree, a submodule, or a worktree whose main folder is gone stays a project of its own. (added v1.3)
+- [ ] Each project header has its own colour, fixed by the project's folder (dragging, starting, stopping or restarting never changes it); two adjacent headers never share one; no header is the sidebar's own blue or green; its text stays readable (at least 4.5:1). Rows under a header, and its "▸ N stopped" line, carry a thin stripe of that colour on the left. A stopped project's header is a paler version. Hovering a header shows a small bubble with the project's name and folder. (added v1.6)
 - [ ] A click on a header folds or unfolds it. A folded header shows its number of sessions, the red total of their unread alerts, and a blue dot while one of them works.
 - [ ] A project with one session has no header: its row shows the session's name, and the project's name in small text under it when the two differ. Its row is indented as the rows under a header are, so every avatar and name starts on one line. (added v1.5)
 - [ ] Folding is kept across restarts.
@@ -253,6 +254,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.6 (2026-12-06): The builder's call: a colour of its own for each project's header (fixed per folder), a stripe of it on its rows, and a bubble naming the project and its folder on hover.
 - v1.5 (2026-12-06): The builder's calls after looking at it: "N stopped" goes back to a line of its own under the project's rows (in the header it squeezed the name out), and one-session rows are indented like the rows under a header (flush left, they stuck out).
 - v1.4 (2026-12-05): The small avatar for every row is replaced: seeing it, the builder wants the full size for every row (`docs/specs/rough-edges/prd.md`, Story 1).
 - v1.3 (2026-12-05): The builder's calls: a session in a git worktree sits under its repository's main project, its row naming the worktree (B1); every avatar is the small one (B2). "Fork into a new worktree" in Duplicate is left for later.
