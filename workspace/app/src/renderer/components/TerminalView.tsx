@@ -604,21 +604,24 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       // A Shift+click extends the selection in the mode it started in.
       if (e.button === 0 && !e.shiftKey) columnSelect = e.altKey;
     };
-    // Where the rows drawn at the screen's present width begin. On a width change the
-    // classic view redraws only the screen, from its top row: the rows above it stay
-    // as laid out for the old width, and keep their breaks.
+    // The last row drawn at an older width. On a width change the classic view
+    // redraws only the screen, from its top row: the rows above it stay as laid out
+    // for the old width, and keep their breaks. Marked on the row above the screen,
+    // which clearing the screen leaves alone; none while nothing is above it.
     let drawnCols = terminal.cols;
-    let drawnFrom: IMarker | undefined;
+    let olderUpTo: IMarker | undefined;
     let widthChangedAway = false;
     const markDrawnFrom = () => {
-      drawnFrom?.dispose();
-      drawnFrom = terminal.registerMarker(-terminal.buffer.active.cursorY);
+      olderUpTo?.dispose();
+      const buffer = terminal.buffer.active;
+      olderUpTo = buffer.baseY > 0 ? terminal.registerMarker(-buffer.cursorY - 1) : undefined;
     };
     const onWidthChange = terminal.onResize(({ cols }) => {
       if (cols === drawnCols) return;
       drawnCols = cols;
       // A marker goes in the buffer shown; for the normal one, on the way back to it.
-      if (terminal.buffer.active.type === "normal") markDrawnFrom();
+      // After the output already on its way, which was laid out for the old width.
+      if (terminal.buffer.active.type === "normal") terminal.write("", markDrawnFrom);
       else widthChangedAway = true;
     });
     const onBufferChange = terminal.buffer.onBufferChange((buffer) => {
@@ -634,7 +637,7 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       const range = terminal.getSelectionPosition();
       if (buffer.type !== "normal" || !terminal.hasSelection() || !range) return;
       // A marker whose row left the scrollback is gone, and so is everything older.
-      const from = Math.max(0, drawnFrom?.line ?? 0);
+      const from = olderUpTo && olderUpTo.line >= 0 ? olderUpTo.line + 1 : 0;
       const rows = bufferRows(buffer, range.start.y, range.end.y, terminal.cols, from);
       e.clipboardData.setData("text/plain", copyText(rows, terminal.cols, range.start.x, range.end.x));
       e.preventDefault();
@@ -716,7 +719,7 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       container.removeEventListener("copy", copyUnwrapped, true);
       onWidthChange.dispose();
       onBufferChange.dispose();
-      drawnFrom?.dispose();
+      olderUpTo?.dispose();
       container.removeEventListener("mousedown", notePress, true);
       container.removeEventListener("mouseup", clickToCaret);
     };

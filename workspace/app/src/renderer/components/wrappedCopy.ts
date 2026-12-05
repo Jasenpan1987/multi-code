@@ -149,10 +149,20 @@ function breakBetween(a: Shape, b: Shape): "" | " " | "\n" {
  */
 export function copyText(rows: CopyRow[], cols: number, startCol: number, endCol: number): string {
   const shapes = rows.map((row) => shapeOf(row, cols));
-  // Done lines, and the one being built; trimmed one at a time, so a selection of
-  // the whole scrollback takes no longer than its length.
+  // The lines done, and the one being built in the pieces its rows gave; only its
+  // last pieces can end in blanks, so trimming it costs no more than they are long.
   const lines: string[] = [];
-  let line = "";
+  let pieces: string[] = [];
+  const trimLine = () => {
+    while (pieces.length > 0) {
+      const last = pieces[pieces.length - 1].trimEnd();
+      if (last !== "") {
+        pieces[pieces.length - 1] = last;
+        return;
+      }
+      pieces.pop();
+    }
+  };
   rows.forEach((row, i) => {
     const from = i === 0 ? startCol : 0;
     let to = i === rows.length - 1 ? endCol : cols;
@@ -161,28 +171,30 @@ export function copyText(rows: CopyRow[], cols: number, startCol: number, endCol
     if (rows[i + 1]?.wrapped) to = Math.min(to, row.contentEnd ?? to);
     const part = row.cells.slice(from, to).join("");
     if (i === 0) {
-      line = part;
+      pieces = [part];
       return;
     }
     // A line xterm wrapped by itself is copied as xterm does.
     if (row.wrapped) {
-      line += part;
+      pieces.push(part);
       return;
     }
-    line = line.trimEnd();
+    trimLine();
     const above = rows[i - 1];
     // Rows from an older width, and around a line xterm rewrapped, keep their breaks.
     const kept = above.older || row.older || above.wrapped || row.continued;
     const gap = kept ? "\n" : breakBetween(shapes[i - 1], shapes[i]);
     if (gap === "\n") {
-      lines.push(line);
-      line = part;
+      lines.push(pieces.join(""));
+      pieces = [part];
       return;
     }
     const rest = part.trimStart();
-    line += gap === " " && line !== "" && rest !== "" ? " " + rest : rest;
+    if (gap === " " && pieces.length > 0 && rest !== "") pieces.push(" ");
+    pieces.push(rest);
   });
-  lines.push(line.trimEnd());
+  trimLine();
+  lines.push(pieces.join(""));
   return lines.join("\n").replace(/\u00a0/g, " ");
 }
 

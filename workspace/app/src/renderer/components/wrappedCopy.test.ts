@@ -288,10 +288,13 @@ describe("bufferRows", () => {
     const lines = ["  This is a separate line with its own ending", "  Another line.", ...Array(40).fill("  x")];
     await new Promise<void>((resolve) => terminal.write(lines.join("\r\r\n"), resolve));
     terminal.resize(48, 30);
-    // What TerminalView marks: the screen's top row, from which the CLI redraws.
-    const marker = terminal.registerMarker(-terminal.buffer.active.cursorY);
+    // What TerminalView marks: the row above the screen, from whose top the CLI
+    // redraws. Clearing the screen leaves it alone.
+    const marker = terminal.registerMarker(-terminal.buffer.active.cursorY - 1);
+    await new Promise<void>((resolve) => terminal.write("\x1b[H\x1b[2J", resolve));
+    expect(marker.line).toBeGreaterThanOrEqual(1);
     const buffer = terminal.buffer.active;
-    expect(copyText(bufferRows(buffer, 0, 1, 48, marker.line), 48, 0, 48)).toBe(lines.slice(0, 2).join("\n"));
+    expect(copyText(bufferRows(buffer, 0, 1, 48, marker.line + 1), 48, 0, 48)).toBe(lines.slice(0, 2).join("\n"));
     // Drawn at the present width, the same two rows read as one line wrapped
     // between words (the known limit of PRD Story 3).
     expect(copyText(bufferRows(buffer, 0, 1, 48), 48, 0, 48)).toBe(
