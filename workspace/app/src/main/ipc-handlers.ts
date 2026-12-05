@@ -168,8 +168,12 @@ export function registerIpcHandlers() {
     return processManager.listInstances();
   });
 
+  // The contacts, with the sessions that were open when Multi-Code last stopped
+  // started again (rough-edges Story 5). Answered once that restore is done, so the
+  // first list the window draws, and the sidebar's launch fold, show them running.
   ipcMain.handle("load-contacts", () => {
-    return processManager.loadSavedContacts();
+    processManager.loadSavedContacts();
+    return processManager.restoreOpenContacts();
   });
 
   // Drag-to-reorder. Takes the move rather than the resulting order — see

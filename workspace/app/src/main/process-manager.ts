@@ -107,8 +107,8 @@ export type SecretaryEventListener = (
   event: SecretaryEvent | null
 ) => void;
 
-// Whether a write carries anything besides terminal focus reports and mouse motion
-// or wheel reports. Claude turns on focus reporting (`?1004h`,
+// Whether a write carries anything besides terminal focus reports, mouse motion or
+// wheel reports, and the terminal's replies to the CLI's queries. Claude turns on focus reporting (`?1004h`,
 // docs/timeline/2026-06-08_compose-box-ideation.md), so xterm sends `ESC [ I` /
 // `ESC [ O` down the same channel as keystrokes whenever its terminal gains or loses
 // focus, including when the builder comes back to the window. It also turns on
@@ -117,15 +117,34 @@ export type SecretaryEventListener = (
 // motion bit (32) set, and the wheel sends Cb 64 and up. None of those are the
 // builder acting on the session. A button press or release still counts: a click
 // can pick something in the TUI.
+//
+// Nor are xterm's own answers to the CLI's queries, which go down the same channel
+// (forwardToSession): Claude asks about the terminal at startup (XTVERSION, DECRQM
+// 2026 for synchronized output). The answers are device attributes, cursor position, mode and status reports, and DCS
+// or OSC strings (XTVERSION, colours). A cursor position report reads the same as
+// Shift or Ctrl+F3 (`ESC [ 1 ; 2 R`), which then counts as nothing either; neither
+// CLI binds it.
 const ESC = "\x1b";
 const SGR_MOUSE_REPORT = new RegExp(`${ESC}\\[<(\\d+);\\d+;\\d+[Mm]`, "g");
 const MOUSE_MOTION_OR_WHEEL = 32 | 64;
+const TERMINAL_REPLY = new RegExp(
+  [
+    `${ESC}\\[[?>][\\d;]*c`,
+    `${ESC}\\[\\??\\d+;\\d+R`,
+    `${ESC}\\[\\??\\d+;\\d+\\$y`,
+    `${ESC}\\[[03]n`,
+    `${ESC}P[^${ESC}]*${ESC}\\\\`,
+    `${ESC}\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\)`,
+  ].join("|"),
+  "g"
+);
 
 function carriesInput(data: string): boolean {
   return (
     data
       .replaceAll("\x1b[I", "")
       .replaceAll("\x1b[O", "")
+      .replace(TERMINAL_REPLY, "")
       .replace(SGR_MOUSE_REPORT, (report, cb: string) =>
         Number(cb) & MOUSE_MOTION_OR_WHEEL ? "" : report
       ) !== ""
@@ -315,6 +334,15 @@ const SPAWN_ROWS = 30;
 const REPAINT_SETTLE_MS = 200;
 const REPAINT_STEP_MS = 250;
 
+// The longest the restore at launch holds a session's output back from the window
+// (restoreOpenContacts): normally only until its terminal mounts and gives its size
+// (resizeInstance). The window mounts a terminal for each running session once it has
+// drawn the list, and output sent before then is dropped: for a resumed Claude, the
+// conversation it prints first, and its queries to the terminal. Every restored
+// session spawns before the list goes back, and its output queues meanwhile. Past
+// this, with no terminal (the window closed), it goes as it comes.
+const RESTORE_OUTPUT_HOLD_MS = 5000;
+
 // How long a disk-resolved session id is trusted before looking again. Long,
 // because it only changes when a session is created or resumed in that directory,
 // and the lookup reads a directory listing or queries sqlite.
@@ -337,6 +365,18 @@ export class ProcessManager {
   private notes = new Map<string, SessionNote>();
   // Whether the startup bar has had its list in this run (takeStartupNotes).
   private startupNotesTaken = false;
+  // The contacts whose session runs, by id, saved as `open` in contacts.json so the
+  // next launch starts them again (rough-edges Story 5). Apart from the records for
+  // the reason notes are: start and restart replace a contact's record.
+  private openIds = new Set<string>();
+  // Multi-Code is quitting (cleanup): the exits of the sessions it kills are no CLI
+  // ending by itself, and leave the marker for the next launch.
+  private quitting = false;
+  // The restore at launch, once per run (restoreOpenContacts).
+  private restoring: Promise<void> | null = null;
+  // Each restored session's output until its terminal mounts, by id
+  // (RESTORE_OUTPUT_HOLD_MS). A paired phone gets it at once.
+  private heldOutput = new Map<string, string[]>();
   private mainWindow: BrowserWindow | null = null;
   private secretaryListeners = new Set<SecretaryEventListener>();
   private readListeners = new Set<(id: string) => void>();
@@ -739,11 +779,13 @@ export class ProcessManager {
   // keys at the desk, the compose box, a paired phone. Any of them means the
   // session's pending event has been dealt with, a needs-you included: the CLI
   // reports nothing at all when a dialog is denied (fixtures permission-denied-no,
-  // permission-denied-esc), so the keystroke is the only sign. Focus reports alone
-  // don't count; see carriesInput.
+  // permission-denied-esc), so the keystroke is the only sign. Focus and mouse
+  // motion reports alone don't count, for that nor for the run state: an idle
+  // session the pointer crossed is still idle, and a quit doesn't ask about it
+  // (rough-edges Story 4). See carriesInput.
   private noteWrite(instance: ManagedInstance, data: string) {
-    instance.runState.onWrite();
     if (carriesInput(data)) {
+      instance.runState.onWrite();
       this.clearSecretaryEvent(instance);
       instance.inputWrites = (instance.inputWrites ?? 0) + 1;
     }
@@ -763,6 +805,7 @@ export class ProcessManager {
       if (!this.instances.has(contact.id)) {
         const note = validNote(contact.note);
         if (note) this.notes.set(contact.id, note);
+        if (contact.open === true) this.openIds.add(contact.id);
         this.instances.set(contact.id, {
           id: contact.id,
           cwd: contact.cwd,
@@ -862,9 +905,79 @@ export class ProcessManager {
         backend: i.backend,
         sessionId: i.ownSessionId,
         note: this.notes.get(i.id),
+        open: this.openIds.has(i.id) || undefined,
       })
     );
     saveContacts(contacts);
+  }
+
+  // A save the caller can't report: a marker changed on Stop or when a CLI ended.
+  // One refused is traced; the next save of anything writes it.
+  private persistQuietly() {
+    try {
+      this.persist();
+    } catch (err) {
+      debugTrace(`[contacts] save failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * Starts again every contact whose session ran when Multi-Code last stopped, in
+   * stored order, each in its own session as Start opens it (rough-edges Story 5).
+   * Once per run: a later call, from the sidebar or a new window, waits for the same
+   * restore and gets the list as it is after it. Each backend is made ready first
+   * (warm), so OpenCode's start finds the login shell's env read instead of blocking
+   * the main process on it. A contact that can't start stays stopped with its reason
+   * and loses its marker: the next launch leaves it to the builder's Start. Nothing
+   * is written to any session. After loadSavedContacts.
+   */
+  async restoreOpenContacts(): Promise<InstanceInfo[]> {
+    this.restoring ??= this.restoreOnce();
+    await this.restoring;
+    return this.listInstances();
+  }
+
+  private async restoreOnce() {
+    const marked = [...this.instances.values()].filter(
+      (i) => this.openIds.has(i.id) && i.status === "stopped"
+    );
+    for (const name of new Set(marked.map((i) => i.backend))) {
+      try {
+        await getBackend(name).warm?.();
+      } catch {
+        // Only a head start: the spawn prepares it itself.
+      }
+    }
+    // Quit while a backend got ready: cleanup has run, and would not see these.
+    if (this.quitting) return;
+    for (const instance of marked) {
+      // Removed, or started by other means, while the backends got ready.
+      if (this.instances.get(instance.id) !== instance) continue;
+      this.heldOutput.set(instance.id, []);
+      try {
+        this.startInstance(instance.id);
+      } catch (err) {
+        instance.startError = err instanceof Error ? err.message : String(err);
+        this.openIds.delete(instance.id);
+        this.persistQuietly();
+      }
+      debugTrace(
+        `[restore] ${instance.id.slice(0, 8)} ${this.instances.get(instance.id)?.status ?? "gone"}`
+      );
+    }
+    const timer = setTimeout(() => this.releaseHeldOutput(), RESTORE_OUTPUT_HOLD_MS);
+    timer.unref?.();
+  }
+
+  // The output held for `id`, or for every restored session, to the window now.
+  private releaseHeldOutput(id?: string) {
+    for (const key of id === undefined ? [...this.heldOutput.keys()] : [id]) {
+      const chunks = this.heldOutput.get(key);
+      if (!chunks) continue;
+      this.heldOutput.delete(key);
+      if (chunks.length === 0 || !this.mainWindow || this.mainWindow.isDestroyed()) continue;
+      this.mainWindow.webContents.send("pty-output", key, chunks.join(""));
+    }
   }
 
   createInstance(
@@ -1056,6 +1169,7 @@ export class ProcessManager {
     if (!instance) return null;
     if (instance.status === "running") return this.toInfo(instance);
 
+    const wasOpen = this.openIds.has(id);
     const started = this.spawnProcess(
       id,
       instance.cwd,
@@ -1064,7 +1178,9 @@ export class ProcessManager {
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
     this.instances.set(id, started);
-    if (started.ownSessionId !== instance.ownSessionId) this.persist();
+    if (started.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
+      this.persist();
+    }
     this.carryFirstMessage(instance, started);
     remoteServer.broadcastInstances();
     return this.toInfo(started);
@@ -1105,6 +1221,7 @@ export class ProcessManager {
     // so upgrading and starting again picks the conversation up where it was.
     if (refusal) {
       debugTrace(`[spawn] ${id.slice(0, 8)} refused: ${refusal}`);
+      this.openIds.delete(id);
       return {
         id,
         cwd,
@@ -1134,6 +1251,8 @@ export class ProcessManager {
       // this one spawn: every env Multi-Code builds strips an inherited value first.
       env: { ...env, [INSTANCE_ENV]: id, [SPAWN_ENV]: spawnId },
     });
+    // Its session runs: the next launch starts it again, unless it ends first.
+    this.openIds.add(id);
 
     const instance: ManagedInstance = {
       id,
@@ -1237,7 +1356,9 @@ export class ProcessManager {
     );
 
     ptyProcess.onData((data: string) => {
-      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      const held = this.heldOutput.get(id);
+      if (held) held.push(data);
+      else if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send("pty-output", id, data);
       }
       // Same bytes to any paired phone mirroring this instance. Also keeps the
@@ -1260,6 +1381,12 @@ export class ProcessManager {
       this.clearSecretaryEvent(instance);
       for (const waiter of (instance.dialogClearWaiters ?? []).slice()) waiter(undefined);
       this.teardownObservers(instance);
+      // The CLI ended by itself (`/exit`, a crash of the CLI), or the builder's Stop
+      // did it: the next launch leaves it stopped. Not for the process a restart
+      // replaced, a removed contact, or Multi-Code quitting.
+      if (this.instances.get(id) === instance && !this.quitting && this.openIds.delete(id)) {
+        this.persistQuietly();
+      }
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send("instance-exit", id, exitCode);
       }
@@ -1570,6 +1697,9 @@ export class ProcessManager {
   }
 
   resizeInstance(id: string, cols: number, rows: number) {
+    // Its terminal has mounted, which gives its size first: what a restore held for
+    // it can be drawn now.
+    this.releaseHeldOutput(id);
     const instance = this.instances.get(id);
     if (instance?.ptyProcess) {
       if (instance.backend === "opencode") this.repaintAfterShrink(instance, rows);
@@ -1620,14 +1750,18 @@ export class ProcessManager {
     return instance?.ptyProcess ? { cols: instance.cols, rows: instance.rows } : null;
   }
 
+  // The builder's Stop: the next launch leaves it stopped.
   killInstance(id: string) {
     const instance = this.instances.get(id);
     if (instance?.ptyProcess) {
       instance.ptyProcess.kill();
     }
+    if (this.openIds.delete(id)) this.persistQuietly();
   }
 
   removeInstance(id: string) {
+    // First, so the kill below saves nothing: the save after the removal does.
+    this.openIds.delete(id);
     this.killInstance(id);
     shellManager.kill(id);
     const instance = this.instances.get(id);
@@ -1665,6 +1799,7 @@ export class ProcessManager {
     this.clearSecretaryEvent(instance);
     this.teardownObservers(instance);
 
+    const wasOpen = this.openIds.has(id);
     const restarted = this.spawnProcess(
       id,
       instance.cwd,
@@ -1673,7 +1808,9 @@ export class ProcessManager {
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
     this.instances.set(id, restarted);
-    if (restarted.ownSessionId !== instance.ownSessionId) this.persist();
+    if (restarted.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
+      this.persist();
+    }
     this.carryFirstMessage(instance, restarted);
     remoteServer.broadcastInstances();
     return this.toInfo(restarted);
@@ -1908,8 +2045,8 @@ export class ProcessManager {
   // Instances a quit would cut off mid-task: a turn still running, or a dialog
   // waiting on the user. Idle ones are left out: they lose nothing, since the next
   // start reopens their session, and counting them would mean asking on every quit.
-  unfinishedInstances(): { name: string; state: "busy" | "blocked" }[] {
-    const unfinished: { name: string; state: "busy" | "blocked" }[] = [];
+  unfinishedInstances(): { id: string; name: string; state: "busy" | "blocked" }[] {
+    const unfinished: { id: string; name: string; state: "busy" | "blocked" }[] = [];
     for (const instance of this.instances.values()) {
       if (!instance.ptyProcess) continue;
       // OpenCode 2's turns run in its shared background service, which outlives
@@ -1918,6 +2055,7 @@ export class ProcessManager {
       const state = instance.runState.state();
       if (state !== "busy" && state !== "blocked") continue;
       unfinished.push({
+        id: instance.id,
         name: instance.alias || path.basename(instance.cwd),
         state,
       });
@@ -1925,7 +2063,10 @@ export class ProcessManager {
     return unfinished;
   }
 
+  // Multi-Code quits. The sessions it kills keep their marker, so the next launch
+  // starts them again.
   cleanup() {
+    this.quitting = true;
     for (const instance of this.instances.values()) {
       if (instance.ptyProcess) {
         instance.ptyProcess.kill();

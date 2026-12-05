@@ -40,7 +40,10 @@ export class RunStateTracker {
     }
   }
 
-  /** Called when bytes are written to this instance, from any source. */
+  /**
+   * Called when input is written to this instance, from any source: not for the
+   * terminal's focus and mouse motion reports, which are no work given to it.
+   */
   onWrite() {
     // Even a write while blocked lands as an answer to that dialog rather than as a
     // prompt, so the instance is no longer parked; the detector's `prompt-cleared`

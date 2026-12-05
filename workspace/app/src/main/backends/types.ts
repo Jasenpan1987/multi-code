@@ -255,9 +255,11 @@ export interface Backend {
    * Start preparing, in the background, what this backend's first spawn will need,
    * so `spawn` (which is synchronous) doesn't wait for it. Called when contacts of
    * this backend are loaded. Optional: OpenCode reads the builder's login-shell
-   * environment here (backends/opencodeShellEnv.ts).
+   * environment here (backends/opencodeShellEnv.ts). Resolves once it is ready, for
+   * the restore at launch, which starts sessions without the builder waiting on it;
+   * never rejects. Each call shares the one preparation.
    */
-  warm?(): void;
+  warm?(): Promise<void> | void;
 
   /**
    * Begin trying to discover the sessionId for an instance running in `cwd`.

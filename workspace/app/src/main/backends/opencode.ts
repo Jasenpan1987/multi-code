@@ -346,7 +346,10 @@ export const opencodeBackend: Backend = {
 
   // The login shell takes about 1.4 s; read now, the first start finds it cached.
   warm() {
-    void warmOpencodeShellEnv();
+    return warmOpencodeShellEnv().then(
+      () => {},
+      () => {}
+    );
   },
 
   // Never needed: every spawn names its session up front (`--session`, the contact's
