@@ -92,7 +92,8 @@ once, they read the same contacts and overwrite each other's spawn files. Never 
   app on the same userData restores no sessions; the system frees it on exit or a crash
 - `settings.json` — theme, phone-link enabled, Secretary Mode, speech server address,
   each project's default drop folder, the folder the New dialog's browser starts in
-  (where the last project was picked from), the sidebar's fold state
+  (where the last project was picked from), the sidebar's fold state, the sidebar's
+  width (dragged by its right edge, 180 to 480 px, 240 by default)
 - `remote-identity.json`, `remote-devices.json` — phone-link keys and paired devices (each
   with its token, its Web Push subscription and its last push error); 0600
 - `remote-push.json` — the VAPID keypair; its public half goes to each phone in `auth-ok`;

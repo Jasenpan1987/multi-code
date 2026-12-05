@@ -579,7 +579,7 @@ Everything Multi-Code keeps lives in Electron's user-data folder. On macOS that 
 
 - `contacts.json` — instance list (directory + alias + backend + its session, and your note if you left one), in sidebar order. Saved through a temporary file and a rename, so a save cut short leaves the old list whole
 - `contacts.lock` — held while Multi-Code runs, so a second copy on the same folder (a dev build next to the installed app) doesn't start the sessions the first one has open; the system frees it on exit or a crash
-- `settings.json` — theme, whether Phone Link is on, Secretary Mode, the speech server address, each project's default drop folder, the folder the New dialog's browser opens in, and the sidebar's folds
+- `settings.json` — theme, whether Phone Link is on, Secretary Mode, the speech server address, each project's default drop folder, the folder the New dialog's browser opens in, the sidebar's folds, and the sidebar's width (drag its right edge, 180 to 480 px)
 - `speech-key` — the secretary's speech server key, alone in a `0600` file. Never in `settings.json`, never logged; kept across runs
 - `remote-identity.json`, `remote-devices.json` — Phone Link keys, and the paired phones with each one's notification subscription and last push error; `0600`
 - `remote-push.json` — the Web Push keys your Mac signs notifications with; `0600`, made once and kept. If it is lost, a new pair is made and each phone subscribes again the next time its app opens

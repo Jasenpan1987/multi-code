@@ -5,6 +5,7 @@ import { app } from "electron";
 import type { SecretarySettings, SpeechKeyChange } from "../shared/types";
 import { EMPTY_FOLD } from "../shared/projectGroups";
 import type { FoldState } from "../shared/projectGroups";
+import { SIDEBAR_DEFAULT_WIDTH, sidebarWidthOf } from "../shared/sidebarWidth";
 import { normalizeServerUrl, serverOrigin } from "./secretary/speech";
 import type { SpeechServer } from "./secretary/speech";
 
@@ -29,6 +30,9 @@ export interface Settings {
   lastPickedParent: string | null;
   // The sidebar's folds (epic projects); see "Sidebar folds" below.
   sidebarFold: FoldState;
+  // The sidebar's width in pixels, as the builder last dragged it; see "Sidebar
+  // width" below.
+  sidebarWidth: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +43,7 @@ const DEFAULT_SETTINGS: Settings = {
   dropFolders: {},
   lastPickedParent: null,
   sidebarFold: EMPTY_FOLD,
+  sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
 };
 
 const SETTINGS_PATH = path.join(app.getPath("userData"), "settings.json");
@@ -84,6 +89,7 @@ export function loadSettings(): Settings {
             ? data.lastPickedParent
             : null,
         sidebarFold: foldStateOf(data?.sidebarFold) ?? EMPTY_FOLD,
+        sidebarWidth: sidebarWidthOf(data?.sidebarWidth) ?? SIDEBAR_DEFAULT_WIDTH,
       };
     }
   } catch {
@@ -208,6 +214,20 @@ export function setSidebarFold(fold: unknown): FoldState {
   const next = foldStateOf(fold);
   if (!next) throw new TypeError("fold state must be an object");
   saveSettings({ ...loadSettings(), sidebarFold: next });
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar width
+// ---------------------------------------------------------------------------
+
+// Saved once a drag of the sidebar's edge ends, and read back at launch. A number
+// outside the limits is held to the nearer one (sidebarWidthOf); anything else
+// throws, saving nothing, so the saved width stays as it was. Returns what was saved.
+export function setSidebarWidth(width: unknown): number {
+  const next = sidebarWidthOf(width);
+  if (next === null) throw new TypeError("sidebar width must be a finite number");
+  saveSettings({ ...loadSettings(), sidebarWidth: next });
   return next;
 }
 

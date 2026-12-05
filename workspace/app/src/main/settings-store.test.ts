@@ -3,7 +3,8 @@
 // back (settings-get and every secretary:* reply) must not contain the key.
 // Each project's default drop folder rides in the same file.
 // So does the sidebar's fold state (epic projects), which writes the file on every
-// click, so the file is written through a temp file and a rename.
+// click, so the file is written through a temp file and a rename. And the sidebar's
+// width, which a drag of its edge sets.
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
@@ -29,6 +30,7 @@ const {
   setDropFolder,
   loadSidebarFold,
   setSidebarFold,
+  setSidebarWidth,
 } = await import("./settings-store");
 
 const settingsFile = path.join(userData, "settings.json");
@@ -55,6 +57,7 @@ describe("secretary settings", () => {
       dropFolders: {},
       lastPickedParent: null,
       sidebarFold: EMPTY_FOLD,
+      sidebarWidth: 240,
     });
     expect(loadSecretarySettings()).toEqual({
       secretaryMode: false,
@@ -89,6 +92,7 @@ describe("secretary settings", () => {
       dropFolders: {},
       lastPickedParent: null,
       sidebarFold: EMPTY_FOLD,
+      sidebarWidth: 240,
     });
   });
 });
@@ -256,6 +260,75 @@ describe("sidebar folds", () => {
       expect(() => setSidebarFold(bad)).toThrow(TypeError);
     }
     expect(loadSidebarFold()).toEqual(FOLD);
+  });
+});
+
+describe("sidebar width", () => {
+  it("defaults to 240, for an old settings.json and a torn one too", () => {
+    expect(loadSettings().sidebarWidth).toBe(240);
+    fs.writeFileSync(settingsFile, JSON.stringify({ theme: "dark" }));
+    expect(loadSettings().sidebarWidth).toBe(240);
+    fs.writeFileSync(settingsFile, "{ not json");
+    expect(loadSettings().sidebarWidth).toBe(240);
+  });
+
+  it("falls back to 240 for anything on disk that is not a finite number", () => {
+    // NaN and Infinity can't be written as JSON; they arrive as null.
+    for (const bad of ["300", null, true, [300], { width: 300 }, NaN, Infinity]) {
+      fs.writeFileSync(settingsFile, JSON.stringify({ sidebarWidth: bad }));
+      expect(loadSettings().sidebarWidth).toBe(240);
+    }
+  });
+
+  it("holds a number on disk between 180 and 480, in whole pixels", () => {
+    const read = (width: number) => {
+      fs.writeFileSync(settingsFile, JSON.stringify({ sidebarWidth: width }));
+      return loadSettings().sidebarWidth;
+    };
+    expect(read(320)).toBe(320);
+    expect(read(180)).toBe(180);
+    expect(read(480)).toBe(480);
+    expect(read(100)).toBe(180);
+    expect(read(-5)).toBe(180);
+    expect(read(9000)).toBe(480);
+    expect(read(301.6)).toBe(302);
+  });
+
+  it("saves next to the other settings and survives a reload", async () => {
+    saveSettings({ ...loadSettings(), theme: "sepia" });
+    setDropFolder("/Users/me/code/shop", "/Users/me/code/shop/inbox");
+    expect(setSidebarWidth(320)).toBe(320);
+    expect(JSON.parse(fs.readFileSync(settingsFile, "utf8")).sidebarWidth).toBe(320);
+
+    vi.resetModules();
+    const fresh = await import("./settings-store");
+    expect(fresh.loadSettings()).toMatchObject({
+      theme: "sepia",
+      sidebarWidth: 320,
+      dropFolders: { "/Users/me/code/shop": "/Users/me/code/shop/inbox" },
+    });
+    // And the other way: the theme handler's merge keeps it.
+    saveSettings({ ...loadSettings(), theme: "dark" });
+    expect(loadSettings().sidebarWidth).toBe(320);
+  });
+
+  it("holds a set width between the limits and returns what was saved", () => {
+    expect(setSidebarWidth(40)).toBe(180);
+    expect(loadSettings().sidebarWidth).toBe(180);
+    expect(setSidebarWidth(1200)).toBe(480);
+    expect(loadSettings().sidebarWidth).toBe(480);
+    expect(setSidebarWidth(255.4)).toBe(255);
+  });
+
+  it("refuses a set that is not a finite number, keeping the saved width", () => {
+    expect(() => setSidebarWidth("300")).toThrow(TypeError);
+    expect(fs.existsSync(settingsFile)).toBe(false);
+
+    setSidebarWidth(300);
+    for (const bad of [undefined, null, NaN, Infinity, "wide", { width: 400 }]) {
+      expect(() => setSidebarWidth(bad)).toThrow(TypeError);
+    }
+    expect(loadSettings().sidebarWidth).toBe(300);
   });
 });
 

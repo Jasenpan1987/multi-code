@@ -16,6 +16,9 @@ export interface AppSettings {
   dropFolders: Record<string, string>;
   // Where the New dialog's browser starts, as saved; read it through browseStart.
   lastPickedParent: string | null;
+  // The sidebar's width in pixels, between SIDEBAR_MIN_WIDTH and SIDEBAR_MAX_WIDTH
+  // (shared/sidebarWidth.ts); the default when never dragged.
+  sidebarWidth: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -504,6 +507,9 @@ export interface ElectronAPI {
   // Settings
   getSettings: () => Promise<AppSettings>;
   setTheme: (theme: ThemeName) => Promise<AppSettings>;
+  // Saves the sidebar's width once a drag ends; resolves to what was saved, held
+  // between the limits.
+  setSidebarWidth: (width: number) => Promise<number>;
 
   // Phone link
   getRemoteStatus: () => Promise<RemoteStatus>;

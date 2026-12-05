@@ -176,6 +176,10 @@ interface ContactListProps {
   // Folded to a thin strip that unfolds it again; see the fold rules in App.
   folded: boolean;
   onToggleFolded: () => void;
+  // Unfolded, the list is this many pixels wide, and a drag of its right edge
+  // resizes it: App does the maths and saves the width once the drag ends.
+  width: number;
+  onResizeStart: (e: React.MouseEvent<HTMLElement>) => void;
 }
 
 export function ContactList({
@@ -199,6 +203,8 @@ export function ContactList({
   onNewSession,
   folded,
   onToggleFolded,
+  width,
+  onResizeStart,
 }: ContactListProps) {
   const [contextMenu, setContextMenu] = useState<Menu | null>(null);
   // Whether each tool can start, for the new-session items: asked each time a menu
@@ -787,12 +793,15 @@ export function ContactList({
   return (
     <aside
       className="sidebar"
+      style={{ width }}
       // Over a place the drag can't land (another section, another project, a
       // header or a gap), the line goes: no place took this dragover (overDrop).
       onDragOver={(e) => {
         if (drag && !e.defaultPrevented) setDrop(null);
       }}
     >
+      {/* The right edge, to drag. Under the fold tab, which stays clickable on it. */}
+      <div className="sidebar-resizer" onMouseDown={onResizeStart} aria-hidden="true" />
       <button
         type="button"
         className="fold-tab"

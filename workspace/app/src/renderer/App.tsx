@@ -51,6 +51,11 @@ import type { DropLookup, DropReport } from "./components/dropFlow";
 import { COPYING_DELAY_MS, withDropReport } from "./components/dropNotice";
 import type { DropNotice } from "./components/dropNotice";
 import { MAX_DROP_FILES } from "../shared/dropLimits";
+import {
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+} from "../shared/sidebarWidth";
 import { ipcErrorMessage } from "./components/secretaryText";
 import { cleanupShellTerminal } from "./components/TerminalSection";
 import { Toolbox } from "./components/Toolbox";
@@ -149,6 +154,9 @@ export function App() {
   // the window: one value for the pair, so folding one unfolds the other. Not
   // saved; a restart shows all three.
   const [sidebarFolded, setSidebarFolded] = useState(false);
+  // Unfolded, the sidebar's width: dragged by its right edge, saved in settings.json
+  // when the drag ends, and read back at launch.
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
   const [foldedPane, setFoldedPane] = useState<"content" | "toolbox" | null>(
     null
   );
@@ -278,12 +286,61 @@ export function App() {
     return window.electronAPI.onInstanceActivity(() => refreshContextUsage());
   }, [refreshContextUsage]);
 
-  // Load saved theme on startup and apply to <html>
+  // Load saved theme on startup and apply to <html>, and the sidebar's width.
   useEffect(() => {
     window.electronAPI.getSettings().then((settings) => {
       setThemeState(settings.theme);
       document.documentElement.dataset.theme = settings.theme;
+      setSidebarWidth(settings.sidebarWidth);
     });
+  }, []);
+
+  // A drag of the sidebar's right edge. It grows into the pane that fills the rest
+  // of the row (the terminal, or the toolbox while the terminal is folded) only as
+  // far as that pane keeps its 280px; the toolbox's own width stays as it is.
+  // Saved once, on mouse-up.
+  const startSidebarResize = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sidebar = e.currentTarget.closest(".sidebar");
+    if (!sidebar) return;
+    const startX = e.clientX;
+    const startWidth = sidebar.getBoundingClientRect().width;
+    const filler =
+      document.querySelector(".app-body > .content:not([hidden])") ??
+      document.querySelector(".app-body > .toolbox:not([hidden])");
+    const room = Math.max(0, (filler?.getBoundingClientRect().width ?? 0) - 280);
+    const max = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(SIDEBAR_MAX_WIDTH, Math.floor(startWidth + room))
+    );
+    let width = Math.round(startWidth);
+    let moved = false;
+    // The terminals refit as each new width is drawn (the layout-resize effect).
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(
+        SIDEBAR_MIN_WIDTH,
+        Math.min(max, Math.round(startWidth + ev.clientX - startX))
+      );
+      if (next === width) return;
+      width = next;
+      moved = true;
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      if (!moved) return;
+      window.electronAPI.setSidebarWidth(width).catch((err: unknown) => {
+        console.warn("Could not save the sidebar's width", err);
+      });
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
   }, []);
 
   const setTheme = useCallback((next: ThemeName) => {
@@ -1139,13 +1196,14 @@ export function App() {
   const folded = selectedInstance ? foldedPane : null;
 
   // Folding or unfolding a pane resizes the others, and terminals only refit
-  // when told to. So does the secretary bar coming or going with the mode.
+  // when told to. So does the secretary bar coming or going with the mode, and the
+  // sidebar's width (a drag, or the saved one arriving at launch).
   // The note bar and the startup bar change the terminal's height too.
   const shownNote = selectedInstance?.note?.text;
   const startupNotesShown = startupNotes.length;
   useEffect(() => {
     window.dispatchEvent(new Event("layout-resize"));
-  }, [sidebarFolded, folded, secretaryMode, shownNote, startupNotesShown]);
+  }, [sidebarFolded, sidebarWidth, folded, secretaryMode, shownNote, startupNotesShown]);
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme }}>
@@ -1197,6 +1255,8 @@ export function App() {
           onEditNote={setNoteEditId}
           folded={sidebarFolded}
           onToggleFolded={() => setSidebarFolded((f) => !f)}
+          width={sidebarWidth}
+          onResizeStart={startSidebarResize}
         />
         {/* Hidden rather than unmounted: its terminals keep their scrollback. */}
         <main className="content" hidden={folded === "content"}>

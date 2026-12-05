@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Settings
   getSettings: () => ipcRenderer.invoke("settings-get"),
   setTheme: (theme: string) => ipcRenderer.invoke("settings-set-theme", theme),
+  setSidebarWidth: (width: number) => ipcRenderer.invoke("settings-set-sidebar-width", width),
 
   // Phone link
   getRemoteStatus: () => ipcRenderer.invoke("remote-get-status"),

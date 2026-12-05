@@ -26,6 +26,7 @@ import {
   loadSpeechServer,
   saveSettings,
   setDropFolder,
+  setSidebarWidth,
   setSpeechServer,
 } from "./settings-store";
 import type { SavedSecretarySettings, ThemeName } from "./settings-store";
@@ -581,6 +582,12 @@ export function registerIpcHandlers() {
     saveSettings(next);
     return next;
   });
+
+  // Once a drag of the sidebar's edge ends. Resolves to the width saved, held
+  // between the limits; rejects on anything but a number, saving nothing.
+  ipcMain.handle("settings-set-sidebar-width", (_event, width: unknown) =>
+    setSidebarWidth(width)
+  );
 
   // ---------------------------------------------------------------------
   // File drop: files dropped from Finder are copied into the selected

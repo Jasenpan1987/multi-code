@@ -293,9 +293,11 @@ body,
   display: flex;
 }
 
-/* Sidebar — blue panel */
+/* Sidebar — blue panel. Its width is the builder's (App sets it inline, 180 to
+   480px, dragged by .sidebar-resizer); in a window too narrow for it and the
+   terminal's 280px, it gives way down to 180px, the toolbox keeping its own. */
 .sidebar {
-  width: 180px;
+  width: 240px;
   min-width: 180px;
   background: linear-gradient(180deg, #c6d9f1 0%, #a8c4e0 100%);
   border-right: 1px solid #7b9cc7;
@@ -313,6 +315,24 @@ body,
 .sidebar.folded .fold-strip {
   flex: 1;
   width: auto;
+}
+
+/* The sidebar's right edge, to drag: 6px astride its border, the full height. Under
+   the fold tab (z-index 30), which stays clickable where they meet. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  z-index: 20;
+  cursor: col-resize;
+}
+
+/* As the divider between the terminal and the toolbox shows itself. */
+.sidebar-resizer:hover,
+.sidebar-resizer:active {
+  background: #7b9cc7;
 }
 
 /* Holds the New button. */
@@ -3110,7 +3130,9 @@ button.secretary-bar-title:hover .secretary-bar-name {
 }
 
 .app-container[data-backend="opencode"] .resizer:hover,
-.app-container[data-backend="opencode"] .resizer:active {
+.app-container[data-backend="opencode"] .resizer:active,
+.app-container[data-backend="opencode"] .sidebar-resizer:hover,
+.app-container[data-backend="opencode"] .sidebar-resizer:active {
   background: #7cc48f;
 }
 
