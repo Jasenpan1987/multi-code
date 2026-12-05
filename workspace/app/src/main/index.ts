@@ -116,6 +116,24 @@ app.on("activate", () => {
 // straight through instead of asking again.
 let quitConfirmed = false;
 let confirmingQuit = false;
+// The window the question hangs on as a sheet while it asks; null for a box of its
+// own, or when it isn't asking.
+let askingOn: BrowserWindow | null = null;
+
+// Multi-Code's one window, if it has one now: the red close button destroys it
+// while the app and its sessions run on, and the Dock icon makes a new one.
+function mainWindow(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows().find((win) => !win.isDestroyed());
+}
+
+// The window in front of everything, on whatever screen it is, back from the Dock
+// first if minimized. A sheet on it comes along.
+function bringForward(win: BrowserWindow) {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  app.focus({ steal: true });
+}
 
 async function confirmQuit(
   unfinished: { name: string; state: "busy" | "blocked" }[]
@@ -135,10 +153,23 @@ async function confirmQuit(
     defaultId: 1,
     cancelId: 1,
   };
-  // Free-standing rather than a sheet on the window: a quit from the Dock can come
-  // while the window is minimized or closed, and a sheet on it would never be seen.
-  app.focus({ steal: true });
-  const { response } = await dialog.showMessageBox(options);
+  // A sheet on the window, so it shows where the builder is looking and leaves the
+  // app working meanwhile. A box of its own runs app-modal: centred on a screen
+  // macOS picks, and until it is answered the window takes no clicks and the main
+  // process answers no IPC. A quit from the Dock can come while the window is
+  // minimized or hidden, where a sheet would never be seen, so it is brought back
+  // first. With the window closed there is nothing to hang it on: a box, in front.
+  const win = mainWindow();
+  let response: number;
+  if (win) {
+    askingOn = win;
+    bringForward(win);
+    ({ response } = await dialog.showMessageBox(win, options));
+  } else {
+    app.focus({ steal: true });
+    ({ response } = await dialog.showMessageBox(options));
+  }
+  askingOn = null;
   confirmingQuit = false;
   if (response === 0) {
     quitConfirmed = true;
@@ -152,6 +183,10 @@ app.on("before-quit", (event) => {
     if (unfinished.length > 0) {
       event.preventDefault();
       if (!confirmingQuit) void confirmQuit(unfinished);
+      // Asked again while it asks (Cmd+Q, the Dock's Quit): the question it is
+      // waiting on comes to the front, rather than nothing happening.
+      else if (askingOn && !askingOn.isDestroyed()) bringForward(askingOn);
+      else app.focus({ steal: true });
       return;
     }
   }
