@@ -374,3 +374,4 @@ a `+` per project, and the keys working across projects.
 - 2026-12-05: GPT review of T-1412/T-1413, 3 rounds: no lookup through a link into a
   protected folder, the protected check ignores case, projectCwd refreshed, "⑂" alone for a
   row named after its worktree, tests isolated from the developer's git settings.
+- 2026-12-06: Released as 0.12.0 together with the rough-edges epic (GitHub Release v0.12.0, master 51825d2).

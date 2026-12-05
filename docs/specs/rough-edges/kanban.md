@@ -197,3 +197,4 @@ graph TD
   same-chunk output, height-only resize, an erased marker), no restore on a userData another
   Multi-Code holds (`contacts.lock`), no pick saved for a refused start. Round 3's one fix
   (an erased marker) was not reviewed again. The rest is in `.omt/rough-edges-decisions.md`.
+- 2026-12-06: After the builder's look: "▸ N stopped" back under the rows, one-session rows indented, a colour per project with a stripe on its rows and a header bubble. Released as 0.12.0 with the projects epic (GitHub Release v0.12.0, master 51825d2).
