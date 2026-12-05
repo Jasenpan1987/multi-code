@@ -496,7 +496,7 @@ export function ContactList({
             role="img"
             aria-label="Has a note"
           >
-            ✎
+            *
           </span>
         )}
         {showHotkeys && hotkeyIds.includes(inst.id) && (
@@ -755,7 +755,7 @@ export function ContactList({
           onClick={openNextNoted}
           title="Open the next session with a note"
         >
-          ✎ {notesLabel(noted.size)}
+          {notesLabel(noted.size)}
         </button>
       )}
       {/* A scrolled row leaves its bubble behind, so scrolling drops it. */}

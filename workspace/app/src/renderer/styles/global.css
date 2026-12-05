@@ -4217,20 +4217,25 @@ button.secretary-bar-title:hover .secretary-bar-name {
 
 /* Session notes (epic session-notes). */
 
-/* On the row, right after the name: the session has a note. The sidebar's chrome is
-   the same in every theme, so is this. */
+/* On the row, right after the name: the session has a note. A footnote mark, small
+   and raised, in the note colour; it hugs the name across the row's gap (8px under a
+   header, 10px in a one-session row), raised to that row's name line. The sidebar's
+   chrome is the same in every theme, so is this. */
 .contact-note {
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  margin-left: -6px;
-  border-radius: 3px;
-  background: #ffd54f;
-  color: #5c3d00;
-  font-size: 11px;
-  line-height: 16px;
-  text-align: center;
-  box-shadow: 0 0 1px rgba(0, 0, 0, 0.35);
+  position: relative;
+  top: -5px;
+  margin-left: -7px;
+  color: #c98a00;
+  font-size: 14px;
+  font-weight: bold;
+  line-height: 1;
+  cursor: default;
+}
+
+.group-solo .contact-note {
+  top: -11px;
+  margin-left: -9px;
 }
 
 /* "N notes" at the top of the sidebar: opens the next noted session. */
@@ -4266,6 +4271,14 @@ button.secretary-bar-title:hover .secretary-bar-name {
 
 .content-header-note:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+/* The pencil after the button's text, mirrored so that its tip points left, to the
+   text: the glyph (U+270E) is drawn pointing down to the right. */
+.note-pencil {
+  display: inline-block;
+  margin-left: 4px;
+  transform: scaleX(-1);
 }
 
 /* Above the terminal while the shown session has a note. */
