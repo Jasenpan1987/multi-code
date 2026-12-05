@@ -238,6 +238,28 @@ describe("copyText", () => {
     );
   });
 
+  it("joins Chinese, and a word going on in Chinese, that start after a row ending at the edge", () => {
+    // The Chinese row holds 37 columns: 18 characters, the last column left empty.
+    const chinese = [
+      "⏺ Please look at the file called exactly",
+      "  这是一段很长的中文句子用来测试中文在",
+      "  终端里面换行的时候会不会被截断以及复制",
+      "  的时候会不会多出换行符号来 and then",
+      "  more.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(chinese, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly 这是一段很长的中文句子用来测试中文在终端里面换行的时候会不会被截断以及复制的时候会不会多出换行符号来 and then more."
+    );
+    const mixed = [
+      "⏺ Please look at the file called exactly",
+      "  " + "x".repeat(37),
+      "  界rest and more words.",
+    ].map((t) => row(t, 0, 40));
+    expect(copyText(mixed, 40, 0, 40)).toBe(
+      "⏺ Please look at the file called exactly " + "x".repeat(37) + "界rest and more words."
+    );
+  });
+
   it("reads the row after one ending at the edge as one column narrower", () => {
     // "hhh" would have fit on the second row at the full width.
     const rows = [

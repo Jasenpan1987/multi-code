@@ -28,8 +28,10 @@
 // Known limits (PRD Story 3, G-1302): two real lines join when the first ends at the
 // edge, or so near it that the next one's first word could not have fit after it; a
 // long word whose last part happens to fill its row to the edge takes the next word
-// with it, no space between; one whose last part happens to end a column short of
-// the edge, right under a row it was cut from, reads as a new word.
+// with it, no space between, and so does a word exactly one column shorter than a
+// row right after a row that ends at the edge; a long word whose last part happens to
+// end a column short of the edge, right under a row it was cut from, reads as a new
+// word.
 
 import type { IBuffer } from "@xterm/xterm";
 
@@ -162,8 +164,10 @@ function breakBetween(a: Shape, b: Shape, edge: number, c: Shape | undefined): G
   const atEdge = a.end >= edge;
   if (atEdge || (a.end === edge - 1 && b.firstWide)) {
     // A word ended at the edge and the next, too long for a row, was cut a column
-    // short (not for a wide character that didn't fit there).
-    if (atEdge && b.oneWord && b.end === b.edge - 1 && !b.lastWide && !c?.firstWide) return " ";
+    // short, or two when a wide character didn't fit in the last one. Not between two
+    // wide characters: Chinese runs on without spaces.
+    const cutShort = b.end === b.edge - 1 || (b.end === b.edge - 2 && c?.firstWide === true);
+    if (atEdge && b.oneWord && cutShort && !(a.lastWide && b.firstWide)) return " ";
     // Cut mid-word: the word across the break is too wide to have moved down whole.
     if (a.lastWord + b.firstWord > b.edge - b.indent) return "";
   }
