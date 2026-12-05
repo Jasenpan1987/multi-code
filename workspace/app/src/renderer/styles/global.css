@@ -594,9 +594,13 @@ body,
   opacity: 0.6;
 }
 
+/* Never shrunk while the shared start can still give way: any shrink, even a fraction
+   of a pixel from the flex weights, draws an ellipsis over its last letter. Past the
+   header's width less the shared start's least, it is cut as before. */
 .name-own {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
+  max-width: calc(100% - 1.2em);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -639,25 +643,34 @@ body,
 
 /* "N stopped" / "hide stopped": a small text button, quieter than the name. */
 .group-stopped {
-  height: 16px;
-  padding: 0 5px;
-  border: 1px solid rgba(45, 90, 138, 0.25);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 20px;
+  padding: 0 12px 0 20px;
+  border: none;
+  border-bottom: 1px solid rgba(123, 156, 199, 0.2);
+  background: transparent;
   color: #4a6a8f;
   font: inherit;
-  font-size: 10px;
-  line-height: 14px;
+  font-size: 11px;
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .group-stopped:hover {
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(45, 90, 138, 0.08);
   color: #1f4470;
 }
 
-/* The alerts of the stopped sessions the button hides: the unread badge, smaller. */
+/* Under the avatars above it, as wide as an avatar is centred. */
+.group-stopped-arrow {
+  width: 14px;
+  font-size: 9px;
+}
+
+/* The alerts of the stopped sessions the line hides: the unread badge, smaller. */
 .group-stopped .group-stopped-unread {
   display: inline-block;
   min-width: 12px;
@@ -763,10 +776,16 @@ body,
   height: 30px;
 }
 
-/* A one-session project's row: two lines of text beside the mascot, 43px. */
+/* A one-session project's row: two lines of text beside the mascot, 43px. Indented
+   as the rows under a header are, so every avatar and name starts on one line (the
+   builder's call, 2026-12-06: flush left, these rows stuck out). */
 .group-solo .contact-item {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  padding: 6px 12px 6px 20px;
+  gap: 8px;
+}
+
+.group-solo .contact-item.selected {
+  padding-left: 17px;
 }
 
 /* "Stopped projects (N)", at the bottom; its unread total shows while it is shut. */
@@ -3026,8 +3045,8 @@ button.secretary-bar-title:hover .secretary-bar-name {
 .app-container[data-backend="opencode"] .row-project {
   color: #3f7a50;
 }
-.app-container[data-backend="opencode"] .group-stopped {
-  border-color: rgba(31, 122, 61, 0.25);
+.app-container[data-backend="opencode"] .group-stopped:hover {
+  background: rgba(31, 122, 61, 0.08);
 }
 .app-container[data-backend="opencode"] .group-add {
   border-color: #7cc48f;

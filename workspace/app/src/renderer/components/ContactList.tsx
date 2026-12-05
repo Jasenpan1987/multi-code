@@ -596,7 +596,9 @@ export function ContactList({
     }
     const hidden = hiddenUnread(g, unreadCounts);
     // The header's own buttons: a click on one leaves the header's fold alone.
-    const stoppedButton = (shown: boolean, label: string, title: string) => (
+    // "▸ N stopped" under the project's rows, "▾ hide stopped" once they show: a line
+    // of its own, so the header keeps its width for the project's name.
+    const stoppedLine = (shown: boolean, label: string, title: string) => (
       <button
         type="button"
         className="group-stopped"
@@ -606,6 +608,9 @@ export function ContactList({
           void updateFold((f) => setStoppedShown(f, g.cwd, shown));
         }}
       >
+        <span className="group-stopped-arrow" aria-hidden="true">
+          {shown ? "▸" : "▾"}
+        </span>
         {label}
         {/* Alerts of the stopped sessions it hides, which nothing else shows. */}
         {shown && hidden > 0 && (
@@ -642,14 +647,6 @@ export function ContactList({
             {g.folded && g.unread > 0 && (
               <span className="unread-badge">{formatUnread(g.unread)}</span>
             )}
-            {/* Both are false on a folded header (projectGroups). */}
-            {g.hiddenStopped > 0 &&
-              stoppedButton(
-                true,
-                showStoppedLabel(g.hiddenStopped),
-                showStoppedTitle(g.hiddenStopped)
-              )}
-            {g.stoppedOpen && stoppedButton(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
             <button
               type="button"
               className="group-add"
@@ -677,6 +674,14 @@ export function ContactList({
         {!g.folded && (
           <div className="group-body">
             {g.shown.map((inst) => renderRow(inst, "member", section))}
+            {/* Both are false on a folded header (projectGroups). */}
+            {g.hiddenStopped > 0 &&
+              stoppedLine(
+                true,
+                showStoppedLabel(g.hiddenStopped),
+                showStoppedTitle(g.hiddenStopped)
+              )}
+            {g.stoppedOpen && stoppedLine(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
           </div>
         )}
       </div>

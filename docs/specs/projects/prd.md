@@ -1,6 +1,6 @@
 # PRD: Projects
 
-**Version:** 1.4
+**Version:** 1.5
 **Last Updated:** 2026-12-05
 **Status:** approved
 **Owner:** Jasen
@@ -143,7 +143,7 @@ and each project's sessions sit together.
 - [ ] A project is the folder a session runs in. All sessions in one folder are under one header with the folder's name. ⚠️ Assumption: the folder's name, not renamable (G-1202).
 - [ ] A session whose folder is a linked git worktree (Claude's `--worktree`, `git worktree add`, or any other) belongs to the project of its repository's main folder, the main working tree, as if it ran there. Its row shows the worktree's folder name in small grey after the session's name (`⑂ feature-auth`). A bare repository's worktree, a submodule, or a worktree whose main folder is gone stays a project of its own. (added v1.3)
 - [ ] A click on a header folds or unfolds it. A folded header shows its number of sessions, the red total of their unread alerts, and a blue dot while one of them works.
-- [ ] A project with one session has no header: its row shows the session's name, and the project's name in small text under it when the two differ.
+- [ ] A project with one session has no header: its row shows the session's name, and the project's name in small text under it when the two differ. Its row is indented as the rows under a header are, so every avatar and name starts on one line. (added v1.5)
 - [ ] Folding is kept across restarts.
 - [ ] An alert never unfolds a project by itself.
 - [ ] The grouped list replaces today's single list; there is no switch. ⚠️ Assumption (G-1203).
@@ -168,7 +168,7 @@ and each project's sessions sit together.
 
 **Acceptance Criteria:**
 - [ ] Inside a project, running sessions come first, then stopped ones, each in the builder's order.
-- [ ] In a project with a running session, its stopped sessions fold away behind an "N stopped" button in the project's header (with their unread total); a click shows them, and "hide stopped" folds them again. (changed v1.1: a button in the header, not a line of its own, to keep the list short)
+- [ ] In a project with a running session, its stopped sessions fold away behind a "▸ N stopped" line under the project's rows (with their unread total); a click shows them, and "▾ hide stopped" folds them again. (changed v1.1 to a button in the header; changed back v1.5: in the header it left no room for the project's name)
 - [ ] Projects with a running session come first, in the builder's order. Projects with none are under "Stopped projects (N)" at the bottom, folded by default, in the builder's order.
 - [ ] When the sidebar starts with no session running (as after every launch), "Stopped projects" is open, whatever was saved; a click shuts it as usual. (added v1.2)
 - [ ] A project whose last running session stops goes to Stopped projects; one whose session starts goes back to its place.
@@ -253,6 +253,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.5 (2026-12-06): The builder's calls after looking at it: "N stopped" goes back to a line of its own under the project's rows (in the header it squeezed the name out), and one-session rows are indented like the rows under a header (flush left, they stuck out).
 - v1.4 (2026-12-05): The small avatar for every row is replaced: seeing it, the builder wants the full size for every row (`docs/specs/rough-edges/prd.md`, Story 1).
 - v1.3 (2026-12-05): The builder's calls: a session in a git worktree sits under its repository's main project, its row naming the worktree (B1); every avatar is the small one (B2). "Fork into a new worktree" in Duplicate is left for later.
 - v1.2 (2026-12-05): After QA, the builder chose that "Stopped projects" opens when the sidebar starts with no session running (B3), so the list is not one line after a launch.
