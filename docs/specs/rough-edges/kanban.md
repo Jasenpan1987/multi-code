@@ -1,0 +1,168 @@
+# Kanban: Rough edges (0.12.0)
+
+**Generated:** 2026-12-05
+**PRD Version:** 1.0
+**Total Tasks:** 8
+**Milestones:** M1 fixes (two lanes), M2 QA and review
+
+Built on branch `projects` (the epic ships with it as 0.12.0). Two lanes in parallel, each
+in its own worktree, merged `--no-ff` into `projects`, a GPT review per task: the UI lane
+(renderer) and the main lane (main process, plus the sidebar's launch fold).
+
+## Task Overview
+
+```mermaid
+graph TD
+  subgraph UI[UI lane]
+    T1501[T-1501: full-size avatars] --> T1502[T-1502: pencil and note mark]
+    T1503[T-1503: copy without the screen's breaks]
+  end
+  subgraph MAIN[Main lane]
+    T1504[T-1504: quit sheet on the window] --> T1505[T-1505: busy only from real input]
+    T1505 --> T1506[T-1506: restore open sessions]
+  end
+  T1502 --> T1507[T-1507: QA]
+  T1503 --> T1507
+  T1506 --> T1507
+  T1507 --> T1508[T-1508: review-loop, 3 rounds]
+```
+
+**Critical path:** T-1504 → T-1505 → T-1506 → T-1507 → T-1508. The UI lane runs alongside.
+
+## Milestone 1: Fixes
+
+### T-1501: Full-size avatars in every row
+- **Type:** feature
+- **Status:** ready
+- **Story:** 1
+- **Description:** In `workspace/app/src/renderer/styles/global.css`, rows under a project
+  header (`.group-body`) and one-session rows (`.group-solo`) use the small 24 px avatar
+  (Clawd 22×16, OpenCode 16×20). Give every row the full size of 0.11 again (the `.avatar`
+  base rule, 36 px; Clawd 3 px per art pixel, OpenCode 6), keeping the rows compact.
+- **Acceptance:** in a dev build, every avatar is one full size; a row under a header and a
+  one-session row are each at most 44 px, a header at most 22 px (measure over CDP).
+- **Blocks:** T-1502
+- **Blocked by:** none
+- **Parallel with:** T-1503, T-1504
+
+### T-1502: A pencil only where it edits; a footnote mark for a row's note
+- **Type:** feature
+- **Status:** ready
+- **Story:** 2
+- **Description:** The pencil `✎` appears in five places (`App.tsx` header button,
+  `NoteBars.tsx` "Your note" and "Notes you left", `ContactList.tsx` the row mark and the
+  "N notes" jump). Keep it only on the header button, after the text ("Note ✎",
+  "Edit note ✎"), drawn with its tip pointing left in every theme. Drop it from the two
+  titles and the jump. Replace the row's pencil mark with a footnote-style mark after the
+  name (small, raised, the note colour), same tooltip and aria label.
+- **Acceptance:** live in a dev build with notes: the five places read as described, light,
+  dark and sepia; tests that match the old texts updated.
+- **Blocks:** T-1507
+- **Blocked by:** T-1501 (same files)
+
+### T-1503: Copy from a Claude classic terminal without the screen's line breaks
+- **Type:** feature
+- **Status:** ready
+- **Story:** 3
+- **Description:** Claude Code's classic view writes each screen row as its own line, so
+  xterm's selection copies a newline wherever a long line wrapped. Add a pure function (new
+  file next to `TerminalView.tsx`) that takes the selected rows (text and display widths),
+  the column count and the start and end columns, and joins rows: a row filled to the last
+  column (one short before a wide character) whose last token and the next row's first
+  token are together wider than a row → joined with nothing between; otherwise, when the
+  next row is indented and its first word could not have fit after the row's last
+  character → joined with one space, the indent dropped; else a real newline. Never join
+  across blank rows, before a list or quote marker, or at box-drawing characters. In
+  `TerminalView.tsx`, a capture-phase `copy` listener uses it only for Claude terminals in
+  the normal buffer (not fullscreen or OpenCode, which copy by themselves).
+- **Acceptance:** unit tests on rows measured from the real CLI at 60 columns (a path cut
+  mid-token, a sentence wrapped at a space, Chinese, a list, a code block, the input box);
+  live in a dev build: a long path and a long sentence in a narrow window paste as one line.
+- **Blocks:** T-1507
+- **Blocked by:** none
+- **Notes:** the diagnosis is in `docs/timeline/2026-12-05_rough-edges.md`.
+
+### T-1504: The quit question as a sheet on the window
+- **Type:** feature
+- **Status:** ready
+- **Story:** 4
+- **Description:** `workspace/app/src/main/index.ts` (~120-156): `before-quit` shows
+  `dialog.showMessageBox(options)` with no parent, app-modal, centred on some screen, and the
+  app takes no input while it is up. Show the main window first (restore if minimized),
+  then `dialog.showMessageBox(win, options)` as a sheet; keep the parentless box only when
+  no window exists. While it asks, a second quit request brings the window and sheet to the
+  front instead of being swallowed. "Quit Anyway" quits in one go; Cancel keeps all running.
+- **Acceptance:** live in a dev build (fake HOME, a stand-in CLI marked working): the sheet
+  hangs on the window, IPC keeps answering while it shows, a second quit focuses it, Quit
+  Anyway exits once.
+- **Blocks:** T-1505
+- **Blocked by:** none
+- **Parallel with:** T-1501, T-1502, T-1503
+
+### T-1505: A session counts as working only from real input
+- **Type:** feature
+- **Status:** ready
+- **Story:** 4
+- **Description:** `process-manager.ts` `noteWrite` (~744) marks a session busy on every
+  write, focus reports (`ESC [ I` / `ESC [ O`) and mouse reports from xterm included, so
+  almost every quit asks. Count only what `carriesInput` says is input. Esc and typed text
+  still count.
+- **Acceptance:** unit tests: a focus report and a mouse move leave an idle session idle;
+  typing marks it busy; `unfinishedInstances` lists only working ones; live: quitting with
+  idle sessions after moving the mouse over them asks nothing.
+- **Blocks:** T-1506
+- **Blocked by:** T-1504 (same lane)
+
+### T-1506: Sessions open when Multi-Code stopped start again at launch
+- **Type:** feature
+- **Status:** ready
+- **Story:** 5
+- **Description:** Keep a live marker per contact in `contacts.json` (`store.ts`, persisted
+  by `process-manager.ts`): set when its session starts (any way), cleared when the builder
+  stops or removes it, or when its CLI ends by itself while Multi-Code runs; left as it is
+  when Multi-Code quits (cleanup's kills), crashes or the Mac restarts. At load, start every
+  marked contact in stored order with its own session, Claude Code and OpenCode; one that
+  can't start stays stopped with its reason. Nothing is written to the agent. The sidebar's
+  launch fold (`useSidebarFold.ts`, `foldAtStart`) must read the list after the restore
+  (today it can read it before `load-contacts`). Update CLAUDE.md's Data Storage line for
+  `contacts.json`.
+- **Acceptance:** unit tests for the marker's life (start, Stop, Remove, exit by itself,
+  quit's cleanup); live: quit with two sessions running and one stopped, relaunch: the two
+  run again in their own sessions, the stopped one stays stopped, "Stopped projects" opens
+  only if nothing runs.
+- **Blocks:** T-1507
+- **Blocked by:** T-1505 (same lane)
+
+## Milestone 2: QA and review
+
+### T-1507: QA in a dev build
+- **Type:** qa
+- **Status:** backlog
+- **Story:** all
+- **Description:** OMT qa over every acceptance criterion of the PRD in an isolated dev
+  build (fake HOME, stand-in CLIs, own user-data-dir), light, dark and sepia, screenshots;
+  a report `docs/specs/rough-edges/qa-report.md`.
+- **Acceptance:** each criterion passed or the bug it raised, fixed and re-checked.
+- **Blocks:** T-1508
+- **Blocked by:** T-1502, T-1503, T-1506
+
+### T-1508: Review-loop, three rounds
+- **Type:** qa
+- **Status:** backlog
+- **Story:** all
+- **Description:** cross-model-review review-loop over `git diff master...projects` (this
+  epic and the projects epic), gpt-6.2-sol (Gemini Neon if it can't be used), three rounds,
+  fixing accepted findings after each.
+- **Acceptance:** three rounds run; fixes tested; the not-fixed list given to the builder.
+- **Blocks:** release
+- **Blocked by:** T-1507
+
+## Legend
+
+- **Blocks:** This task must complete before the listed tasks can start
+- **Blocked by:** This task cannot start until the listed tasks complete
+- **Parallel with:** These tasks have no dependency and can be worked simultaneously
+
+## Changelog
+
+- 2026-12-05: Generated from PRD v1.0. Two lanes: UI (T-1501..T-1503), main (T-1504..T-1506).
