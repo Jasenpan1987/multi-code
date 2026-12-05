@@ -4529,3 +4529,58 @@ button.secretary-bar-title:hover .secretary-bar-name {
   line-height: 1.4;
   color: #556;
 }
+
+/* Each project's own colour (projectColors.ts), set on its block as variables: the
+   header bar, and a stripe on the left of its rows and its "N stopped" line, so a row
+   still shows its project once the header has scrolled away. The same in every theme
+   and skin, so these come after the OpenCode skin's rules and outweigh them. The
+   selected row keeps its dark left border. */
+.sidebar .contact-list .project-group > .group-head {
+  background: var(--project-bar);
+}
+
+.sidebar .contact-list .project-group > .group-head:hover {
+  background: var(--project-bar-hover);
+}
+
+.sidebar .contact-list .project-group > .group-head .group-name,
+.sidebar .contact-list .project-group > .group-head .group-chevron,
+.sidebar .contact-list .project-group > .group-head .group-count {
+  color: var(--project-text);
+}
+
+/* The start other projects share: its own lighter shade, still readable on the bar. */
+.sidebar .contact-list .project-group > .group-head .name-shared {
+  color: var(--project-soft);
+  opacity: 1;
+}
+
+.sidebar .contact-list .project-group > .group-body .contact-item,
+.sidebar .contact-list .project-group > .group-body .group-stopped {
+  border-left: 3px solid var(--project-stripe);
+  padding-left: 17px;
+}
+
+.sidebar .contact-list .project-group > .group-body .contact-item.selected {
+  border-left-color: #2d5a8a;
+}
+
+.app-container[data-backend="opencode"] .sidebar .contact-list .project-group > .group-body .contact-item.selected {
+  border-left-color: #1f7a3d;
+}
+
+/* On a coloured bar the working dot takes the bar's text colour, and the unread badge
+   a white ring, so neither melts into a bar of a near colour. */
+.sidebar .contact-list .project-group > .group-head .group-working {
+  background: var(--project-text);
+}
+
+.sidebar .contact-list .project-group > .group-head .unread-badge {
+  box-shadow: 0 0 0 1px #fff;
+}
+
+/* A header's bubble: the project's name over its folder. */
+.name-tip-title {
+  display: block;
+  font-weight: bold;
+}

@@ -11,6 +11,7 @@ import { dropsBefore } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 import { swallowHeldKeyRepeats } from "./dropFlow";
+import { headerColors, type ProjectColors } from "./projectColors";
 import {
   HIDE_STOPPED_LABEL,
   HIDE_STOPPED_TITLE,
@@ -216,10 +217,12 @@ export function ContactList({
   // builder can see the result before letting go.
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<{ key: string; before: boolean } | null>(null);
-  // The bubble with the full name of the row under the pointer, when the sidebar
-  // cuts that name short. Placed beside the row, in viewport coordinates.
+  // The bubble beside the row or header under the pointer, in viewport coordinates:
+  // a row's full name, when the sidebar cuts it short; a project's name, bold, and
+  // its folder.
   const [nameTip, setNameTip] = useState<{
-    text: string;
+    title?: string;
+    lines: string[];
     left: number;
     top: number;
   } | null>(null);
@@ -299,6 +302,11 @@ export function ContactList({
     .map((g) => g.cwd);
   const groupAt = (cwd: string) =>
     [...grouped.running, ...grouped.stopped].find((g) => g.cwd === cwd);
+  // Each header's colour, top to bottom: its folder's own, or the next where it would
+  // match the header above (projectColors).
+  const colorOf = new Map<string, ProjectColors>(
+    headerColors(headerCwds).map((c, i) => [headerCwds[i], c])
+  );
 
   const openMenu = (menu: Menu, withNewSessions: boolean) => {
     setNameTip(null);
@@ -450,7 +458,7 @@ export function ContactList({
           if (!name || !isCut(name)) return;
           const row = e.currentTarget.getBoundingClientRect();
           setNameTip({
-            text: tagText ? `${label.text}  ${tagText}` : label.text,
+            lines: [tagText ? `${label.text}  ${tagText}` : label.text],
             left: row.right,
             top: row.top + row.height / 2,
           });
@@ -619,13 +627,39 @@ export function ContactList({
       </button>
     );
     const addOpen = contextMenu?.kind === "add" && contextMenu.cwd === g.cwd;
+    const colors = colorOf.get(g.cwd);
+    // Muted in "Stopped projects". For the header, its rows' stripes and the stopped line.
+    const look = colors && (section === "running" ? colors.live : colors.dead);
+    const lookStyle = look && ({
+      "--project-bar": look.bar,
+      "--project-bar-hover": look.barHover,
+      "--project-text": look.text,
+      "--project-soft": look.soft,
+      "--project-stripe": look.stripe,
+    } as React.CSSProperties);
     return (
-      <div key={g.cwd} className="project-group" {...projectDropProps(g, section)}>
+      <div key={g.cwd} className="project-group" style={lookStyle} {...projectDropProps(g, section)}>
         <div
           className={`group-head${section === "running" ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
           role="button"
           aria-expanded={!g.folded}
-          title={headerTitle(g.cwd, g.holdsSelected)}
+          // The project and its folder in a bubble rather than a title, so they show
+          // at once and without a second tooltip; not over "+", which has its own.
+          onMouseOver={(e) => {
+            if ((e.target as HTMLElement).closest(".group-add")) {
+              setNameTip(null);
+              return;
+            }
+            if (nameTip?.title !== undefined && nameTip.lines[0] === g.cwd) return;
+            const head = e.currentTarget.getBoundingClientRect();
+            setNameTip({
+              title: g.name,
+              lines: headerTitle(g.cwd, g.holdsSelected).split("\n"),
+              left: head.right,
+              top: head.top + head.height / 2,
+            });
+          }}
+          onMouseLeave={() => setNameTip(null)}
           onClick={() => void updateFold((f) => toggleProjectFold(f, g.cwd))}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -816,7 +850,10 @@ export function ContactList({
           style={{ left: nameTip.left, top: nameTip.top }}
           aria-hidden="true"
         >
-          {nameTip.text}
+          {nameTip.title && <strong className="name-tip-title">{nameTip.title}</strong>}
+          {nameTip.lines.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
         </div>
       )}
 
