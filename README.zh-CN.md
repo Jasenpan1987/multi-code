@@ -15,17 +15,17 @@
 ### 核心
 - **多后端** — 每个实例跑 **Claude Code** 或 **OpenCode**。创建实例时选后端,可以任意混用,甚至同一个项目目录里两个都开
 - **实例管理** — 按项目目录 spawn / restart / remove agent 会话
-- **新建项目或 clone** — **+ New** 对话框有两种模式。**Open folder** 打开一个已有的文件夹;要开新项目,就用选文件夹窗口里的 **New Folder** 按钮建一个(Multi-Code 不往里放任何东西)。**Clone from Git** 填一个 Git 链接(https、`git@…` 的 SSH 链接或 GitHub 网页地址)、一个父文件夹和可选的文件夹名(不填就用 repo 名,和 `git clone` 一样),在对话框里显示 git 的进度和 Cancel 按钮,clone 完就在里面开 session。git 用你登录 shell 的环境跑,所以你的 SSH 密钥和 git 设置都照常生效;它从不等你输入:登录不了就直接失败,显示 git 自己的话。已经存在的文件夹绝不会被写入(**Open it** 会直接在里面开 session),取消、失败或退出 app 时只删这次 clone 自己建的文件夹
+- **新建项目或 clone** — **+ New** 对话框有两种模式。**Open folder** 是一个小的文件夹浏览器:它打开在你上次选项目的那个文件夹里(第一次是主目录),打字就能筛选这个文件夹(几个词顺序随便;都对不上时按字母顺序找),大部分文件夹共有的前缀显示成灰色,点一下或按 `Enter` 就直接开 session。`→` 或 `Tab` 进文件夹,`←` 回上一层,输入路径(`~/code/x`)直接跳过去;选到已经有 session 在跑的文件夹,会先问你 **Go to it** 还是 **Start another**。**Browse…** 还是打开 macOS 的选文件夹窗口,要开新项目就用里面的 **New Folder** 按钮建一个(Multi-Code 不往里放任何东西)。**Clone from Git** 填一个 Git 链接(https、`git@…` 的 SSH 链接或 GitHub 网页地址)、一个父文件夹和可选的文件夹名(不填就用 repo 名,和 `git clone` 一样),在对话框里显示 git 的进度和 Cancel 按钮,clone 完就在里面开 session。git 用你登录 shell 的环境跑,所以你的 SSH 密钥和 git 设置都照常生效;它从不等你输入:登录不了就直接失败,显示 git 自己的话。已经存在的文件夹绝不会被写入(**Open it** 会直接在里面开 session),取消、失败或退出 app 时只删这次 clone 自己建的文件夹
 - **完整终端能力** — 用 node-pty 接真 PTY,xterm.js 渲染。不做 chat 抽象,不解析消息
 - **会话通知** — 知道 agent 什么时候做完、什么时候在等你(Claude 通过 Multi-Code 启动时传给它的 hooks 自己上报;OpenCode 2 通过它自己后台服务的事件流上报),播放声音、让联系人头像抖动,并记到联系人的红色未读数和 macOS Dock 图标上
 - **Context 用量一眼可见** — 每一行联系人都显示这个会话的 context 窗口用了百分之多少(不到 10% 时保留一位小数,跟 Claude Code 自己的状态栏一样),用量一半以内是绿色,再往上渐变成黄色、红色。鼠标悬停能看到精确 token 数、模型和统计时间。窗口大小确定不了的时候只显示 token 数,不瞎猜百分比。已停止的会话也显示最后一次的用量
 - **跟得上 `/clear`、`/new` 和 `/compact`** — 运行中的 CLI 切到另一个 session 时(`/clear`、`/new`,OpenCode 还包括 `/sessions` 和它的标签页),Multi-Code 会跟过去,context 用量、通知和手机上看到的都是当前那个 session。OpenCode 在 `/new` 之后停在首页时,这一行不显示数字。压缩之后,Claude Code 显示它自己记录的压缩后的数字,OpenCode 等下一次回复再显示,不会继续显示压缩前的数字
 - **OpenCode 自己的标签页** — OpenCode 2 的标签栏在 Multi-Code 里照常显示,跟在终端里一样,按你自己的 `cli.json` 设置。用鼠标点标签切换:在 Multi-Code 的终端里 `Ctrl+Tab` 传不到 OpenCode。OpenCode 按项目目录保存标签,所以同一个项目上的两个 OpenCode 联系人会看到彼此的 session;在一个联系人里点开另一个的标签,两个终端就显示同一个 session,两边都会为它提醒
 - **持久化** — 实例列表(含每个实例的后端)存盘,重启后恢复
-- **运行中的排在前面** — 侧边栏里运行中的联系人排在停止的上面,两组各自按你排的顺序,所以一个联系人停了又启动,会回到原来的位置。新建或复制出来的联系人排在最上面。可以在同一组里上下拖动排序,顺序会保存,重启后还在
+- **按项目分组** — 侧边栏把 session 按项目文件夹分组。点项目标题可以折起来;折起后标题上显示里面有几个 session、未读总数,有 session 在干活时还有一个小圆点。只有一个 session 的项目就是一行,session 名和文件夹名不一样时,文件夹名写在下面一行。很多文件夹开头都一样时(比如 `acme-corp-admin-…`),先缩掉大家共有的开头,所以标题还是分得清。项目里运行中的 session 排在前面,停着的收在标题上的 **N stopped** 里;一个都没在跑的项目放在最下面的 **Stopped projects** 里。开在 git worktree 里的 session(Claude Code 的 `--worktree`,或者 `git worktree add`)归到它的仓库那个项目下,行尾写着 `⑂ <worktree>`。没改过名的 session 显示它的第一句话。鼠标移到标题上会出现 **+**,不用开对话框就能在这个项目里再开一个 session;右键标题可以折起其他项目,或者用 VS Code 打开。标题和行都能拖动排序,顺序和折叠状态重启后都还在
 - **改名、复制、删除** — 右键联系人,可以改它在列表里显示的名字(留空就回到文件夹名),可以复制它,也可以删掉它。**Duplicate…** 会问你要哪一种:**Fork this session** 新建一个联系人,对话从当前这个会话复制过来(Claude Code 用它自己的 `--fork-session`;OpenCode 用它后台服务的 fork);**New session** 开一个全新的会话;**New session with OpenCode**(或 **with Claude Code**)用另一个工具打开同一个项目。原来的会话不受影响。删除会先弹框确认,默认选中 Cancel,按 Enter 不会误删。每个联系人记住并恢复自己的会话
 - **给自己留言** — 右键联系人 → **Leave a note…**,或者点页面顶上的 **✎ Note**,写下接下来在这里要做什么("明天继续做退款流程")。留言会一直挂在这个联系人上,直到你点 **Got it**:名字后面有个 ✎,终端上方有一条显示留言和写下的时间,侧边栏顶上的 **N notes** 可以挨个跳过去。每次打开 Multi-Code,顶上会弹一条,列出你留过言的会话。留言只给你自己看,不会发给 agent,也不会发到手机
-- **`Cmd+1`…`Cmd+9` 切换** — 按住 `Cmd`,列表里前九个联系人的名字后面会显示数字;按 `Cmd` 加数字就切到那个联系人,光标直接进它的终端
+- **`Cmd+1`…`Cmd+9` 切换** — 按住 `Cmd`,列表里看得见的前九个 session 行会显示数字(折起来的跳过);按 `Cmd` 加数字就切到那个联系人,光标直接进它的终端
 - **`Option+Shift+↓` 跳到下一个未读** — `Option+Shift+↓` 切到下一个有未读提醒的联系人,从当前这个往下找,到底再从最上面找;`Option+Shift+↑` 往上找。和 Slack、Discord 用的键一样。跟 `Cmd+1`…`Cmd+9` 一样,光标直接进它的终端,离开的那个会话红点不变。在消息编辑框里,这两个键还是原来的选中文字功能
 - **停在结论上** — 一轮结束时,终端从结论的第一行开始显示(结论就是 agent 最后一次调用工具之后说的话)。你从那里开始读,想看过程就自己往上滑。结束时没显示的会话,等你下次切过去时再跳;你正往上翻着看的不动;结论已经整个在屏幕上的也不动。Claude Code 需要用经典模式(`~/.claude/settings.json` 里 `"tui": "default"`);全屏模式自己管滚动,Multi-Code 不动它。OpenCode 用它自己的"上一条消息"命令来跳,按的是 Multi-Code 只在自己启动的 OpenCode 终端里绑的两个键(Cmd+Ctrl+Option+Shift+F11/F12,键盘在那里按不出来)。终端保留 5000 行滚动记录
 - **长粘贴完整显示** — 往 agent 自己的输入框里粘贴一段它会折叠的文字(语音输入工具贴进来的也算),会改成打字写进去,所以全部显示、还能改,不会折成 `[Pasted text #N]` 或 `[Pasted ~N lines]`。Claude Code 超过 3 行或 800 个字符就折叠,OpenCode 是 3 行以上或超过 150 个字符。起了名字的会话也一样。短的粘贴,以及贴进问题框或菜单的,和以前一样
@@ -235,7 +235,7 @@ Multi-Code 的核心定位是**轻量级 agent 调度中心**:你可以并行管
 1. 点击左侧 sidebar 底部的 **"+ New"** 按钮
 2. 选一个**后端**:**Claude Code** 或 **OpenCode**。选择器默认是你上次用的那个。如果选了 OpenCode 但它的 CLI 不在 PATH 里,或者是 1.x 版本,会出一条内联提示告诉你怎么办(仍然可以创建;1.x 的升级前启动不了)
 3. 选择项目文件夹从哪来。对话框会打开你上次用的模式:
-   - **Open folder**:点 Browse 选项目目录,或者直接输入路径(`~` 表示你的主目录)。要开新项目,就在 Browse 的窗口里点 **New Folder**。路径不存在会提示,不会启动
+   - **Open folder**:在输入框下面的浏览器里找项目:输入名字的一部分来筛选,`→` / `←` 进出文件夹,点一下或按 `Enter` 就开 session(不用再点 Create)。也可以直接输入路径(`~` 表示你的主目录)或者点 **Browse…**;要开新项目,就在 Browse 的窗口里点 **New Folder**。路径不存在会提示,不会启动
    - **Clone from Git**:粘贴 Git 链接,选 **Clone into**(默认是你上次 clone 到的文件夹),可选填 **Folder name**。点 **Clone** 后在对话框里等:会显示 git 的进度,**Cancel clone** 会停下并删掉没拉完的文件夹。目标文件夹已经存在时,**Open it** 会直接在里面开 session
 4. 可选:填写一个 alias(联系人列表里这个 session 的名字,不是文件夹名)
 5. 点 Create(或等 clone 完成),应用自动 spawn 选中的 CLI 在该目录(`claude` 或 `opencode`),有历史 session 就续上。实例头像**Clawd 是 Claude Code,O 图标是 OpenCode**
@@ -455,7 +455,7 @@ App 的第一屏会显示三步里哪步做完了、下一步是什么。
 Multi-Code 自己存的东西都在 Electron 的 userData 目录里。macOS 上安装版是 `~/Library/Application Support/Multi-Code/`,从源码跑是 `~/Library/Application Support/multi-code/`。macOS 默认的磁盘格式文件名不分大小写,所以这其实是同一个文件夹:开发版和安装版共用一份联系人列表,两个同时开会互相覆盖对方的文件。
 
 - `contacts.json`:实例列表(目录 + alias + 后端 + 它的会话,留了言的话还有留言),按侧边栏顺序。先写临时文件再改名替换,写到一半出错时旧列表保持完好
-- `settings.json`:主题、手机互联开没开、小秘书模式、语音服务器地址、每个项目拖文件的默认文件夹
+- `settings.json`:主题、手机互联开没开、小秘书模式、语音服务器地址、每个项目拖文件的默认文件夹、New 对话框的浏览器从哪个文件夹打开,以及侧边栏的折叠状态
 - `speech-key`:小秘书的语音服务器密钥,单独一个 `0600` 文件。不放进 `settings.json`,不写日志,重启后保留
 - `remote-identity.json`、`remote-devices.json`:手机互联的密钥,以及已配对的手机(含每台手机的通知订阅和上次推送失败的原因);`0600`
 - `remote-push.json`:Mac 给通知签名用的 Web Push 密钥;`0600`,生成一次后一直保留。丢了会重新生成一对,每台手机下次打开 App 时重新订阅
