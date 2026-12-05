@@ -391,6 +391,8 @@ body,
 .contact-item {
   display: flex;
   align-items: center;
+  /* For a stopped row's ▶, laid over its right end. */
+  position: relative;
   padding: 10px 12px;
   cursor: pointer;
   gap: 10px;
@@ -896,8 +898,18 @@ body,
   font-weight: bold;
 }
 
+/* A stopped row's ▶. Out of the row's flow, so the name has the room while it is
+   hidden, and doesn't move when it shows: over the row's right end, the context
+   figure (and an unread count) hidden under it. It shows while the pointer is on
+   the row, on the selected row (the stopped session's page has no Start of its
+   own), and while it has the keyboard focus; transparent rather than hidden
+   otherwise, so Tab still reaches it. */
 .start-btn {
-  margin-left: auto;
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
   background: linear-gradient(180deg, #6ba3d6 0%, #4a8ac4 100%);
   border: 1px solid #3d7ab3;
   border-radius: 50%;
@@ -909,8 +921,25 @@ body,
   cursor: pointer;
   color: #fff;
   font-size: 9px;
-  flex-shrink: 0;
   padding: 0;
+}
+
+.contact-item:hover .start-btn,
+.contact-item.selected .start-btn,
+.start-btn:focus-visible {
+  opacity: 1;
+}
+
+.contact-item.stopped:is(:hover, .selected, :has(.start-btn:focus-visible))
+  :is(.contact-context, .unread-badge) {
+  visibility: hidden;
+}
+
+/* At least as wide as the ▶, so on a short figure ("4k") it covers the figure and
+   not the end of the name. */
+.contact-item.stopped .contact-context {
+  min-width: 22px;
+  text-align: right;
 }
 
 .start-btn:hover {
