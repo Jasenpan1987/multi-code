@@ -1,0 +1,318 @@
+// Copying from Claude Code's classic view without the screen's line breaks
+// (rough-edges Story 3). The rows are the real CLI's (Claude Code 2.1.337, classic
+// view, 60 columns), from sessions resumed with no credentials.
+
+import { describe, expect, it } from "vitest";
+import { Terminal } from "@xterm/xterm";
+import { bufferRows, copyText } from "./wrappedCopy";
+import type { CopyRow } from "./wrappedCopy";
+
+const COLS = 60;
+// Wide in a terminal: CJK and full-width forms, enough for the text here.
+const WIDE = /[⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/;
+
+/** A screen row as xterm holds it; `band` paints it to the row's end. */
+function row(text: string, painted: "band" | number = 0): CopyRow {
+  const cells: string[] = [];
+  for (const ch of text) cells.push(...(WIDE.test(ch) ? [ch, ""] : [ch]));
+  if (cells.length > COLS) throw new Error(`wider than the screen: ${text}`);
+  while (cells.length < COLS) cells.push(" ");
+  return { cells, backgroundEnd: painted === "band" ? COLS : painted };
+}
+
+const copyAll = (rows: CopyRow[]) => copyText(rows, COLS, 0, COLS);
+
+describe("copyText", () => {
+  it("joins a path the edge cut with nothing between, and wrapped words with a space", () => {
+    const rows = [
+      "⏺ The failing file is",
+      "  /Users/example/code/work/some-really-long-project-name/src",
+      "  /components/deeply/nested/folder/Component.tsx and it",
+      "  fails because the import path is wrong.",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      "⏺ The failing file is /Users/example/code/work/some-really-long-project-name/src/components/deeply/nested/folder/Component.tsx and it fails because the import path is wrong."
+    );
+  });
+
+  it("joins a URL and a hash cut by the edge", () => {
+    const rows = [
+      "  See https://example.com/docs/very/long/path/that/goes/on/a",
+      "  nd/on/for/a/while?query=1&other=2 for details. The bad",
+      "  commit is 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef01",
+      "  23456789abcdef01234567 and it broke the build.",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      "  See https://example.com/docs/very/long/path/that/goes/on/and/on/for/a/while?query=1&other=2 for details. The bad commit is 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef0123456789abcdef01234567 and it broke the build."
+    );
+  });
+
+  it("joins Chinese cut by the edge with nothing between", () => {
+    const rows = [
+      "  这是一段很长的中文句子用来测试中文在终端里面换行的时候会不",
+      "  会被截断以及复制的时候会不会多出换行符号来这句话还要再长一",
+      "  点才行",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      "  这是一段很长的中文句子用来测试中文在终端里面换行的时候会不会被截断以及复制的时候会不会多出换行符号来这句话还要再长一点才行"
+    );
+  });
+
+  it("joins a row one column short when the next character is wide", () => {
+    // 5 + 27 × 2 = 59: the next character didn't fit in the last column.
+    const rows = ["⏺ 1. 这是一个很长的中文列表项用来测试宽字符在最后一列放不下", "     的时候会怎么换行呢"].map((t) =>
+      row(t)
+    );
+    expect(copyAll(rows)).toBe("⏺ 1. 这是一个很长的中文列表项用来测试宽字符在最后一列放不下的时候会怎么换行呢");
+  });
+
+  it("keeps list items apart, joining each item's own rows", () => {
+    const rows = [
+      "  - First item in the list that is long enough to wrap onto",
+      "    a second row of the screen",
+      "  - Second item: /Users/example/code/work/another-long-folde",
+      "    r-name/with/a/file-name.ts",
+      "  - Short item",
+      "",
+      "  1. A numbered item that also needs to be long enough to",
+      "     wrap onto the next row here",
+      "  2. Second",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      [
+        "  - First item in the list that is long enough to wrap onto a second row of the screen",
+        "  - Second item: /Users/example/code/work/another-long-folder-name/with/a/file-name.ts",
+        "  - Short item",
+        "",
+        "  1. A numbered item that also needs to be long enough to wrap onto the next row here",
+        "  2. Second",
+      ].join("\n")
+    );
+  });
+
+  it("joins a nested item's rows, and an item filled to the edge", () => {
+    const rows = [
+      "  - Outer item that is long enough to wrap onto a second row",
+      "    of the screen",
+      "    - Nested item that is long enough to wrap onto a second",
+      "      row of the screen too",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      [
+        "  - Outer item that is long enough to wrap onto a second row of the screen",
+        "    - Nested item that is long enough to wrap onto a second row of the screen too",
+      ].join("\n")
+    );
+  });
+
+  it("joins a code line wrapped at a space", () => {
+    const rows = [
+      "  const someVeryLongVariableName = await",
+      "  fetchTheThingFromTheServer(withAnArgument, andAnother);",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      "  const someVeryLongVariableName = await fetchTheThingFromTheServer(withAnArgument, andAnother);"
+    );
+  });
+
+  it("keeps real line breaks: blank rows, short lines, a next word that would have fit", () => {
+    const rows = [
+      "⏺ A heading that is quite long and needs to wrap onto the",
+      "  next row",
+      "",
+      "  Short line one.",
+      "  Short line two.",
+      "  A line that ends near the edge of the row so the next one",
+      "  starts earlyyy",
+      "  next line starts with a short word.",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      [
+        "⏺ A heading that is quite long and needs to wrap onto the next row",
+        "",
+        "  Short line one.",
+        "  Short line two.",
+        "  A line that ends near the edge of the row so the next one starts earlyyy",
+        "  next line starts with a short word.",
+      ].join("\n")
+    );
+  });
+
+  it("never joins at borders: the input box, a table, a quote", () => {
+    const lines = [
+      "  ┌──────────────────┬──────────────────────────────────┐",
+      "  │     Column A     │             Column B             │",
+      "  ├──────────────────┼──────────────────────────────────┤",
+      "  │ a value that is  │ another value that is long       │",
+      "  │ long             │ enough to wrap                   │",
+      "  └──────────────────┴──────────────────────────────────┘",
+      "",
+      "  ▎ A quote that is long enough to wrap onto a second row of",
+      "  ▎ the screen in the terminal",
+      "",
+      "────────────────────────────────────────────────────────────",
+      "❯ ",
+      "────────────────────────────────────────────────────────────",
+      "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+      "                                        ◐ medium · /effort",
+    ];
+    expect(copyAll(lines.map((t) => row(t)))).toBe(lines.map((l) => l.trimEnd()).join("\n"));
+  });
+
+  it("reads the builder's own message, painted to the row's end, as text one column short", () => {
+    const rows = [
+      "❯ Please list the files under",
+      "  /Users/example/code/work/some-really-long-project-name/sr",
+      "  c/components/deeply/nested/folder/Component.tsx and tell",
+      "  me why it fails",
+    ].map((t) => row(t, "band"));
+    expect(copyAll(rows)).toBe(
+      "❯ Please list the files under /Users/example/code/work/some-really-long-project-name/src/components/deeply/nested/folder/Component.tsx and tell me why it fails"
+    );
+    const mixed = [
+      "❯ 看看这个文件为什么报错了，路径是 /Users/example/code/work",
+      "  /some-really-long-project-name/src/index.ts",
+      "  谢谢你帮我看一下这个问题到底出在哪里",
+    ].map((t) => row(t, "band"));
+    expect(copyAll(mixed)).toBe(
+      "❯ 看看这个文件为什么报错了，路径是 /Users/example/code/work/some-really-long-project-name/src/index.ts 谢谢你帮我看一下这个问题到底出在哪里"
+    );
+  });
+
+  it("keeps a diff's lines, painted bands that stop short of the edge, as they are", () => {
+    const lines = [
+      "⏺ Update(src/a.ts)",
+      "  ⎿  Added 1 line, removed 1 line",
+      "      1 -const value = computeSomethingVeryLong(first",
+      "        -Argument, secondArgument, thirdArgument);",
+      "      1 +const value = computeSomethingElseThatIsLong",
+      "        +er(firstArgument, secondArgument, third);",
+    ];
+    const rows = lines.map((t, i) => row(t, i >= 2 ? 53 : 0));
+    expect(copyAll(rows)).toBe(lines.join("\n"));
+  });
+
+  it("copies only the selected columns of the first and last rows", () => {
+    const rows = [
+      "  See the file /Users/example/code/work/some-really-long-pro",
+      "  ject-name/src/index.ts for the details.",
+    ].map((t) => row(t));
+    // From the path's "/" to the end of "index.ts".
+    expect(copyText(rows, COLS, 15, 24)).toBe("/Users/example/code/work/some-really-long-project-name/src/index.ts");
+    // Ending in the next row's indent: nothing of it.
+    expect(copyText(rows, COLS, 15, 1)).toBe("/Users/example/code/work/some-really-long-pro");
+    expect(copyText([rows[0]], COLS, 2, 5)).toBe("See");
+  });
+
+  it("joins a line xterm wrapped itself as xterm does", () => {
+    const first = row("x".repeat(COLS));
+    const second = { ...row("yy more"), wrapped: true };
+    expect(copyAll([first, second])).toBe("x".repeat(COLS) + "yy more");
+  });
+
+  // Known limit: a word that ends exactly at the edge of the row it fills reads as cut
+  // there, and takes the next word with it.
+  it("joins the next word to a long word that ends exactly at the edge", () => {
+    const rows = [
+      "  nd/on/for/a/while?query=1&other=2 for details. Commit 3f9a",
+      "  1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef0123456789abcdef",
+      "  is the one that broke it.",
+    ].map((t) => row(t));
+    expect(copyAll(rows)).toBe(
+      "  nd/on/for/a/while?query=1&other=2 for details. Commit 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef0123456789abcdefis the one that broke it."
+    );
+  });
+});
+
+// The CLI's own bytes (Claude Code 2.1.337 at 60 columns), written into a real
+// xterm: each row ends in "\r\r\n", words are placed by cursor moves, the builder's
+// message is a band of background colour.
+const CLI_OUTPUT = [
+  "\x1b[48;5;237m\x1b[38;5;246m❯ \x1b[38;5;231mPlease list the files under \x1b[39m                              \x1b[49m",
+  "\x1b[48;5;237m  \x1b[38;5;231m/Users/example/code/work/some-really-long-project-name/sr\x1b[39m \x1b[49m",
+  "\x1b[48;5;237m  \x1b[38;5;231mc/components/deeply/nested/folder/Component.tsx and tell \x1b[39m \x1b[49m",
+  "\x1b[48;5;237m  \x1b[38;5;231mme why it fails\x1b[39m                                           \x1b[49m",
+  "",
+  "\x1b[38;5;231m⏺\x1b[3G\x1b[39mThe\x1b[7Gfailing\x1b[15Gfile\x1b[20Gis",
+  "\x1b[3G/Users/example/code/work/some-really-long-project-name/src",
+  "\x1b[3G/components/deeply/nested/folder/Component.tsx\x1b[50Gand\x1b[54Git",
+  "\x1b[3Gfails\x1b[9Gbecause\x1b[17Gthe\x1b[21Gimport\x1b[28Gpath\x1b[33Gis\x1b[36Gwrong.",
+  "",
+  "\x1b[3GSee\x1b[7G\x1b]8;id=mb8qjn;https://example.com/docs/very/long/path/that/goes/on/and/on/for/a/while?query=1&other=2\x07https://example.com/docs/very/long/path/that/goes/on/a\x1b]8;;\x07",
+  "\x1b[3G\x1b]8;id=mb8qjn;https://example.com/docs/very/long/path/that/goes/on/and/on/for/a/while?query=1&other=2\x07nd/on/for/a/while?query=1&other=2\x1b[37G\x1b]8;;\x07for\x1b[41Gdetails.\x1b[50GThe\x1b[54Gbad",
+  "\x1b[3Gcommit\x1b[10Gis\x1b[13G3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef01",
+  "\x1b[3G23456789abcdef01234567\x1b[26Gand\x1b[30Git\x1b[33Gbroke\x1b[39Gthe\x1b[43Gbuild.",
+  "",
+  "\x1b[3G这是一段很长的中文句子用来测试中文在终端里面换行的时候会不",
+  "\x1b[3G会被截断以及复制的时候会不会多出换行符号来这句话还要再长一",
+  "\x1b[3G点才行",
+].join("\r\r\n");
+
+describe("bufferRows", () => {
+  it("reads the CLI's rows from xterm so that each line copies whole", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    await new Promise<void>((resolve) => terminal.write(CLI_OUTPUT, resolve));
+    const buffer = terminal.buffer.active;
+    const rows = bufferRows(buffer, 0, 17, COLS);
+    // The band reaches the row's end; the rows under it have no background.
+    expect(rows[0].backgroundEnd).toBe(COLS);
+    expect(rows[5].backgroundEnd).toBe(0);
+    expect(copyText(rows, COLS, 0, COLS)).toBe(
+      [
+        "❯ Please list the files under /Users/example/code/work/some-really-long-project-name/src/components/deeply/nested/folder/Component.tsx and tell me why it fails",
+        "",
+        "⏺ The failing file is /Users/example/code/work/some-really-long-project-name/src/components/deeply/nested/folder/Component.tsx and it fails because the import path is wrong.",
+        "",
+        "  See https://example.com/docs/very/long/path/that/goes/on/and/on/for/a/while?query=1&other=2 for details. The bad commit is 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345abcdef0123456789abcdef01234567 and it broke the build.",
+        "",
+        "  这是一段很长的中文句子用来测试中文在终端里面换行的时候会不会被截断以及复制的时候会不会多出换行符号来这句话还要再长一点才行",
+      ].join("\n")
+    );
+    terminal.dispose();
+  });
+
+  it("keeps a space written before a line xterm wrapped, not the cell a wide character left empty", async () => {
+    const copyOf = async (data: string) => {
+      const terminal = new Terminal({ cols: 4, rows: 4, allowProposedApi: true });
+      await new Promise<void>((resolve) => terminal.write(data, resolve));
+      const text = copyText(bufferRows(terminal.buffer.active, 0, 1, 4), 4, 0, 4);
+      terminal.dispose();
+      return text;
+    };
+    expect(await copyOf("abc 界")).toBe("abc 界");
+    expect(await copyOf("abc界")).toBe("abc界");
+  });
+
+  it("keeps the breaks of rows above the screen when its width changed", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    const lines = ["  This is a separate line with its own ending", "  Another line.", ...Array(40).fill("  x")];
+    await new Promise<void>((resolve) => terminal.write(lines.join("\r\r\n"), resolve));
+    terminal.resize(48, 30);
+    // What TerminalView marks: the row above the screen, from whose top the CLI
+    // redraws. Clearing the screen leaves it alone.
+    const marker = terminal.registerMarker(-terminal.buffer.active.cursorY - 1);
+    await new Promise<void>((resolve) => terminal.write("\x1b[H\x1b[2J", resolve));
+    expect(marker.line).toBeGreaterThanOrEqual(1);
+    const buffer = terminal.buffer.active;
+    expect(copyText(bufferRows(buffer, 0, 1, 48, marker.line + 1), 48, 0, 48)).toBe(lines.slice(0, 2).join("\n"));
+    // Drawn at the present width, the same two rows read as one line wrapped
+    // between words (the known limit of PRD Story 3).
+    expect(copyText(bufferRows(buffer, 0, 1, 48), 48, 0, 48)).toBe(
+      "  This is a separate line with its own ending Another line."
+    );
+    terminal.dispose();
+  });
+
+  it("keeps the breaks of rows drawn on a wider screen, which xterm wrapped when it narrowed", async () => {
+    const terminal = new Terminal({ cols: COLS, rows: 30, allowProposedApi: true });
+    await new Promise<void>((resolve) => terminal.write(CLI_OUTPUT, resolve));
+    const before: string[] = [];
+    for (let y = 0; y <= 17; y++) before.push(terminal.buffer.active.getLine(y)!.translateToString(true).trimEnd());
+    terminal.resize(47, 30);
+    const buffer = terminal.buffer.active;
+    let last = buffer.length - 1;
+    while (last > 0 && buffer.getLine(last)!.translateToString(true).trim() === "") last--;
+    expect(copyText(bufferRows(buffer, 0, last, 47), 47, 0, 47)).toBe(before.join("\n"));
+    terminal.dispose();
+  });
+});

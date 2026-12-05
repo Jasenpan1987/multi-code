@@ -745,10 +745,10 @@ body,
   box-shadow: inset 3px 0 0 #2d5a8a;
 }
 
-/* A project's rows: indented under the header, 35px with a 24px avatar. The
-   mascots scale by whole pixels per art pixel (Clawd 2, OpenCode's mark 4; 3 and 6
-   at full size), so they stay crisp. A one-session row has the same small avatar, so
-   every avatar in the sidebar is one size (PRD v1.3). */
+/* A project's rows: indented under the header, 41px. Every avatar is the full-size
+   mascot (Clawd 3px per art pixel, OpenCode's mark 6; Avatar.tsx), in a box as tall
+   as the tallest of them (OpenCode's, 30px) rather than the base 36px, so the rows
+   stay compact (rough-edges Story 1). */
 .group-body .contact-item {
   padding: 5px 12px 5px 20px;
   gap: 8px;
@@ -760,23 +760,10 @@ body,
 
 .group-body .avatar,
 .group-solo .avatar {
-  width: 24px;
-  height: 24px;
+  height: 30px;
 }
 
-.group-body .mascot-clawd,
-.group-solo .mascot-clawd {
-  width: 22px;
-  height: 16px;
-}
-
-.group-body .mascot-opencode,
-.group-solo .mascot-opencode {
-  width: 16px;
-  height: 20px;
-}
-
-/* A one-session project's row: two lines of text beside the small mascot. */
+/* A one-session project's row: two lines of text beside the mascot, 43px. */
 .group-solo .contact-item {
   padding-top: 6px;
   padding-bottom: 6px;
@@ -4230,20 +4217,27 @@ button.secretary-bar-title:hover .secretary-bar-name {
 
 /* Session notes (epic session-notes). */
 
-/* On the row, right after the name: the session has a note. The sidebar's chrome is
-   the same in every theme, so is this. */
+/* The name's line in a row: the name, and the mark of a note right after it. */
+.row-name-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Right after the name: the session has a note. A footnote mark, small and raised, in
+   a dark shade of the note colour, at least 3:1 on every sidebar background (blue or
+   green, plain, hovered or selected). The sidebar's chrome is the same in every
+   theme, so is this. */
 .contact-note {
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  margin-left: -6px;
-  border-radius: 3px;
-  background: #ffd54f;
-  color: #5c3d00;
-  font-size: 11px;
-  line-height: 16px;
-  text-align: center;
-  box-shadow: 0 0 1px rgba(0, 0, 0, 0.35);
+  position: relative;
+  top: -4px;
+  margin-left: 1px;
+  color: #8f5b00;
+  font-size: 14px;
+  font-weight: bold;
+  line-height: 1;
+  cursor: default;
 }
 
 /* "N notes" at the top of the sidebar: opens the next noted session. */
@@ -4279,6 +4273,14 @@ button.secretary-bar-title:hover .secretary-bar-name {
 
 .content-header-note:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+/* The pencil after the button's text, mirrored so that its tip points left, to the
+   text: the glyph (U+270E) is drawn pointing down to the right. */
+.note-pencil {
+  display: inline-block;
+  margin-left: 4px;
+  transform: scaleX(-1);
 }
 
 /* Above the terminal while the shown session has a note. */

@@ -1221,7 +1221,11 @@ export function App() {
                     : "Leave a note on this session for later"
                 }
               >
-                ✎ {selectedInstance.note ? "Edit note" : "Note"}
+                {selectedInstance.note ? "Edit note" : "Note"}
+                {/* The only pencil: on what edits a note, after its text. */}
+                <span className="note-pencil" aria-hidden="true">
+                  ✎
+                </span>
               </button>
               <span className="content-header-status">
                 {selectedInstance.status === "running" ? "Online" : "Offline"}

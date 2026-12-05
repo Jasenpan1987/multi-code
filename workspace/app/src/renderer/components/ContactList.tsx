@@ -413,6 +413,22 @@ export function ContactList({
           {tagEl}
         </span>
       );
+    // The name's own line: the name, and right after it the footnote mark of a note.
+    const nameLine = (
+      <span className="row-name-line">
+        {nameEl}
+        {inst.note && (
+          <span
+            className="contact-note"
+            title={noteTitle(inst)}
+            role="img"
+            aria-label="Has a note"
+          >
+            *
+          </span>
+        )}
+      </span>
+    );
     return (
       <div
         key={inst.id}
@@ -482,21 +498,11 @@ export function ContactList({
           alert={unreadCounts.has(inst.id)}
         />
         {projectLine === null ? (
-          nameEl
+          nameLine
         ) : (
           <span className="row-text">
-            {nameEl}
+            {nameLine}
             <ProjectName parts={splitName(projectLine)} className="row-project" />
-          </span>
-        )}
-        {inst.note && (
-          <span
-            className="contact-note"
-            title={noteTitle(inst)}
-            role="img"
-            aria-label="Has a note"
-          >
-            ✎
           </span>
         )}
         {showHotkeys && hotkeyIds.includes(inst.id) && (
@@ -755,7 +761,7 @@ export function ContactList({
           onClick={openNextNoted}
           title="Open the next session with a note"
         >
-          ✎ {notesLabel(noted.size)}
+          {notesLabel(noted.size)}
         </button>
       )}
       {/* A scrolled row leaves its bubble behind, so scrolling drops it. */}

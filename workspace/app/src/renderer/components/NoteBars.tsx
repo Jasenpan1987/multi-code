@@ -16,7 +16,7 @@ export function NoteBar({ note, onEdit, onDone }: NoteBarProps) {
   return (
     <section className="note-bar" aria-label="Your note on this session">
       <div className="note-bar-head">
-        <span className="note-bar-title">✎ Your note</span>
+        <span className="note-bar-title">Your note</span>
         <span className="note-bar-time">{formatNoteTime(note.writtenAt)}</span>
         <span className="note-bar-actions">
           <button type="button" className="note-bar-btn" onClick={onEdit}>
@@ -54,7 +54,7 @@ export function StartupNotesBar({ notes, onOpen, onClose }: StartupNotesBarProps
   return (
     <section className="startup-notes-bar" aria-label="Notes you left">
       <div className="startup-notes-head">
-        <span className="startup-notes-title">✎ Notes you left</span>
+        <span className="startup-notes-title">Notes you left</span>
         <button
           type="button"
           className="startup-notes-close"

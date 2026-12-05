@@ -20,6 +20,7 @@ import type { PromptBox } from "./promptBox";
 import { asTyping, mayType, typingChunks, TYPING_GAP_MS, wouldFold } from "./typedPaste";
 import { arrowsBetween } from "./promptClick";
 import type { InputRows } from "./promptClick";
+import { bufferRows, copyText } from "./wrappedCopy";
 
 interface TerminalViewProps {
   instanceId: string;
@@ -593,6 +594,58 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
     };
     container.addEventListener("paste", typeLongPaste, true);
 
+    // Copying from Claude's classic view: a line the CLI broke only at the screen's
+    // edge is copied as one line (wrappedCopy.ts). Ahead of xterm's own copy, which
+    // keeps every row's break. Only from the normal buffer: Claude's fullscreen view
+    // and OpenCode take the mouse and copy by themselves. Not a column selection
+    // (Option+drag), which xterm copies as the block it is.
+    let columnSelect = false;
+    const noteSelectMode = (e: MouseEvent) => {
+      // A Shift+click extends the selection in the mode it started in.
+      if (e.button === 0 && !e.shiftKey) columnSelect = e.altKey;
+    };
+    // The last row drawn at an older width. On a width change the classic view
+    // redraws only the screen, from its top row: the rows above it stay as laid out
+    // for the old width, and keep their breaks. Marked on the row above the screen,
+    // which clearing the screen leaves alone; none while nothing is above it.
+    let drawnCols = terminal.cols;
+    let olderUpTo: IMarker | undefined;
+    let widthChangedAway = false;
+    const markDrawnFrom = () => {
+      olderUpTo?.dispose();
+      const buffer = terminal.buffer.active;
+      olderUpTo = buffer.baseY > 0 ? terminal.registerMarker(-buffer.cursorY - 1) : undefined;
+    };
+    const onWidthChange = terminal.onResize(({ cols }) => {
+      if (cols === drawnCols) return;
+      drawnCols = cols;
+      // A marker goes in the buffer shown; for the normal one, on the way back to it.
+      // After the output already on its way, which was laid out for the old width.
+      if (terminal.buffer.active.type === "normal") terminal.write("", markDrawnFrom);
+      else widthChangedAway = true;
+    });
+    const onBufferChange = terminal.buffer.onBufferChange((buffer) => {
+      if (buffer.type !== "normal" || !widthChangedAway) return;
+      widthChangedAway = false;
+      markDrawnFrom();
+    });
+    const copyUnwrapped = (e: ClipboardEvent) => {
+      if (backend !== "claude" || columnSelect || !e.clipboardData) return;
+      const buffer = terminal.buffer.active;
+      // 0-based columns and absolute buffer rows, the end column exclusive (whatever
+      // the typings say).
+      const range = terminal.getSelectionPosition();
+      if (buffer.type !== "normal" || !terminal.hasSelection() || !range) return;
+      // A marker whose row left the scrollback is gone, and so is everything older.
+      const from = olderUpTo && olderUpTo.line >= 0 ? olderUpTo.line + 1 : 0;
+      const rows = bufferRows(buffer, range.start.y, range.end.y, terminal.cols, from);
+      e.clipboardData.setData("text/plain", copyText(rows, terminal.cols, range.start.x, range.end.x));
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    container.addEventListener("mousedown", noteSelectMode, true);
+    container.addEventListener("copy", copyUnwrapped, true);
+
     // A click on a character in Claude's own input moves its caret there
     // (promptClick.ts). OpenCode reads the mouse itself. Only a plain click: a drag
     // selects text, a double click a word, Cmd+click opens a link.
@@ -662,6 +715,11 @@ export function TerminalView({ instanceId, active, backend }: TerminalViewProps)
       container.removeEventListener("mousedown", builderAtWork, true);
       container.removeEventListener("wheel", builderAtWork, true);
       container.removeEventListener("paste", typeLongPaste, true);
+      container.removeEventListener("mousedown", noteSelectMode, true);
+      container.removeEventListener("copy", copyUnwrapped, true);
+      onWidthChange.dispose();
+      onBufferChange.dispose();
+      olderUpTo?.dispose();
       container.removeEventListener("mousedown", notePress, true);
       container.removeEventListener("mouseup", clickToCaret);
     };
