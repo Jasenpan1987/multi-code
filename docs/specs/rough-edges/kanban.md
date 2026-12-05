@@ -148,7 +148,7 @@ graph TD
 
 ### T-1508: Review-loop, three rounds
 - **Type:** qa
-- **Status:** in-progress
+- **Status:** done
 - **Story:** all
 - **Description:** cross-model-review review-loop over `git diff master...projects` (this
   epic and the projects epic), gpt-6.2-sol (Gemini Neon if it can't be used), three rounds,
@@ -190,3 +190,10 @@ graph TD
   from the first list, for a restore and a manual Start), bug 1 (38c8519, after a row ending
   at the edge the CLI's next row is one column narrower; 28 captures from the real CLI copy
   right). Each had a GPT review. Full test run: 2462 passed. T-1508 started.
+- 2026-12-05: T-1508 done (ca71de5). Review-loop over `git diff master...projects` in four
+  areas (folders and New, sidebar, main process, copy), gpt-6.2-sol, three rounds after a
+  first launch that ran without area paths (its copy findings were fixed first). Accepted
+  and fixed: the copy's older-width boundary in five cases (alternate buffer, saved cursor,
+  same-chunk output, height-only resize, an erased marker), no restore on a userData another
+  Multi-Code holds (`contacts.lock`), no pick saved for a refused start. Round 3's one fix
+  (an erased marker) was not reviewed again. The rest is in `.omt/rough-edges-decisions.md`.
