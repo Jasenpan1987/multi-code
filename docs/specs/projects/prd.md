@@ -1,6 +1,6 @@
 # PRD: Projects
 
-**Version:** 1.3
+**Version:** 1.4
 **Last Updated:** 2026-12-05
 **Status:** approved
 **Owner:** Jasen
@@ -158,7 +158,7 @@ and each project's sessions sit together.
 - [ ] A row under a header shows the session's name.
 - [ ] A session whose name is still the folder's name shows its first message instead, in grey italics; one with no message yet shows "New session". ⚠️ Assumption (G-1201).
 - [ ] Everything else on the row is as today: avatar, context figure, note mark, unread badge, Start button.
-- [ ] Every row has the small avatar, a one-session row too, so all avatars are one size. (added v1.3)
+- [ ] ~~Every row has the small avatar, a one-session row too, so all avatars are one size. (added v1.3)~~ (deprecated v1.4: every row has the full-size avatar instead, `docs/specs/rough-edges/prd.md` Story 1)
 
 ### Story B3: Running first, the rest folded away
 
@@ -253,6 +253,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.4 (2026-12-05): The small avatar for every row is replaced: seeing it, the builder wants the full size for every row (`docs/specs/rough-edges/prd.md`, Story 1).
 - v1.3 (2026-12-05): The builder's calls: a session in a git worktree sits under its repository's main project, its row naming the worktree (B1); every avatar is the small one (B2). "Fork into a new worktree" in Duplicate is left for later.
 - v1.2 (2026-12-05): After QA, the builder chose that "Stopped projects" opens when the sidebar starts with no session running (B3), so the list is not one line after a launch.
 - v1.1 (2026-12-05): Changes made while building, each decided by the supervisor and logged in `.omt/projects-decisions.md`: the builder's fold wins over the shown session and jumps open what hides it (B3); "N stopped" is a button in the header (B3); no reads inside macOS-protected folders, `Library` hidden at home, a folder dated by its own time (A1, the last after a check on the builder's real folders); Esc closes the dialog (A1); held keys never reach a session (A6); size limits for the sidebar (non-functional).
