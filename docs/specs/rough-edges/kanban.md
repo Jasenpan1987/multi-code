@@ -137,7 +137,7 @@ graph TD
 
 ### T-1507: QA in a dev build
 - **Type:** qa
-- **Status:** ready
+- **Status:** done
 - **Story:** all
 - **Description:** OMT qa over every acceptance criterion of the PRD in an isolated dev
   build (fake HOME, stand-in CLIs, own user-data-dir), light, dark and sepia, screenshots;
@@ -180,3 +180,9 @@ graph TD
   (`wrappedCopy.ts`), keeping blank lines, list items, tables, the input box, quotes, diff
   lines and rows drawn at an older width. Each had a GPT review (T-1503 two). A third copy
   limit found (G-1308). T-1507 QA is next.
+- 2026-12-05: T-1507 done (`qa-report.md`, eef8f58): 27 criteria, 23 pass, 4 fail; the
+  projects regression pass (9 flows) passes; OpenCode restore checked in isolation. Bug 1
+  (medium): after a row that ends at the edge the CLI cuts the next long word one column
+  short, and the copy puts a space inside the path; fixing in vs/fix-copy. Bug 2 (low): a
+  restored session that can't start shows no reason and flashes running; fixing in
+  vs/fix-restore.
