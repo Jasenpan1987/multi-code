@@ -15,6 +15,8 @@ interface Spawn {
   written: string[];
   killed: boolean;
   exit: (e: { exitCode: number }) => void;
+  // The CLI writing to its terminal.
+  output: (data: string) => void;
 }
 
 const state = {
@@ -36,12 +38,15 @@ vi.mock("node-pty", () => ({
       written: [],
       killed: false,
       exit: () => {},
+      output: () => {},
     };
     state.spawns.push(spawn);
     state.warmed.push("spawn");
     return {
       write: (data: string) => spawn.written.push(data),
-      onData: () => {},
+      onData: (cb: (data: string) => void) => {
+        spawn.output = cb;
+      },
       onExit: (cb: (e: { exitCode: number }) => void) => {
         spawn.exit = cb;
       },
@@ -298,5 +303,78 @@ describe("the restore at launch", () => {
     const manager = loaded({ ...A, alias: "Shop", note, open: true });
     await manager.restoreOpenContacts();
     expect(state.saved[0]).toEqual({ ...A, alias: "Shop", note, open: true });
+  });
+});
+
+describe("a restored session's first output", () => {
+  // What the window was sent, in order.
+  function windowFor(manager: Manager) {
+    const sent: [string, string][] = [];
+    manager.setMainWindow({
+      isDestroyed: () => false,
+      webContents: {
+        send: (channel: string, id: string, data: string) => {
+          if (channel === "pty-output") sent.push([id, data]);
+        },
+      },
+    } as unknown as Parameters<Manager["setMainWindow"]>[0]);
+    return sent;
+  }
+
+  it("is held until its terminal mounts and gives its size, then sent in order", async () => {
+    // The window mounts a terminal for each running session only once the list comes
+    // back; what reached it before then was dropped. A resumed Claude prints its
+    // conversation first, and asks the terminal about itself.
+    const manager = loaded({ ...A, open: true }, { ...B, open: true }, C);
+    const sent = windowFor(manager);
+    await manager.restoreOpenContacts();
+
+    spawnAt("/p/shop")?.output("history ");
+    spawnAt("/p/shop")?.output("and the prompt");
+    spawnAt("/p/billing")?.output("other");
+    expect(sent).toEqual([]);
+
+    // A session the builder starts meanwhile is drawn as ever.
+    manager.startInstance("c");
+    spawnAt("/p/portal")?.output("hello");
+    expect(sent).toEqual([["c", "hello"]]);
+
+    manager.resizeInstance("a", 100, 40);
+    expect(sent).toEqual([
+      ["c", "hello"],
+      ["a", "history and the prompt"],
+    ]);
+    spawnAt("/p/shop")?.output("more");
+    expect(sent.at(-1)).toEqual(["a", "more"]);
+    // Still held: its terminal hasn't mounted.
+    expect(sent.some(([id]) => id === "b")).toBe(false);
+  });
+
+  it("goes to the window after a while even if no terminal mounts", async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = loaded({ ...A, open: true });
+      const sent = windowFor(manager);
+      const restoring = manager.restoreOpenContacts();
+      await vi.advanceTimersByTimeAsync(10);
+      await restoring;
+      spawnAt("/p/shop")?.output("history");
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent).toEqual([["a", "history"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a quit while the restore waits for a backend", () => {
+  it("starts nothing after cleanup", async () => {
+    const manager = loaded({ ...C, open: true });
+    const restoring = manager.restoreOpenContacts();
+    manager.cleanup();
+    await restoring;
+    expect(state.spawns).toEqual([]);
+    expect(openOf("c")).toBe(true);
   });
 });

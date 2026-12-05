@@ -334,6 +334,15 @@ const SPAWN_ROWS = 30;
 const REPAINT_SETTLE_MS = 200;
 const REPAINT_STEP_MS = 250;
 
+// The longest the restore at launch holds a session's output back from the window
+// (restoreOpenContacts): normally only until its terminal mounts and gives its size
+// (resizeInstance). The window mounts a terminal for each running session once it has
+// drawn the list, and output sent before then is dropped: for a resumed Claude, the
+// conversation it prints first, and its queries to the terminal. Every restored
+// session spawns before the list goes back, and its output queues meanwhile. Past
+// this, with no terminal (the window closed), it goes as it comes.
+const RESTORE_OUTPUT_HOLD_MS = 5000;
+
 // How long a disk-resolved session id is trusted before looking again. Long,
 // because it only changes when a session is created or resumed in that directory,
 // and the lookup reads a directory listing or queries sqlite.
@@ -365,6 +374,9 @@ export class ProcessManager {
   private quitting = false;
   // The restore at launch, once per run (restoreOpenContacts).
   private restoring: Promise<void> | null = null;
+  // Each restored session's output until its terminal mounts, by id
+  // (RESTORE_OUTPUT_HOLD_MS). A paired phone gets it at once.
+  private heldOutput = new Map<string, string[]>();
   private mainWindow: BrowserWindow | null = null;
   private secretaryListeners = new Set<SecretaryEventListener>();
   private readListeners = new Set<(id: string) => void>();
@@ -936,9 +948,12 @@ export class ProcessManager {
         // Only a head start: the spawn prepares it itself.
       }
     }
+    // Quit while a backend got ready: cleanup has run, and would not see these.
+    if (this.quitting) return;
     for (const instance of marked) {
       // Removed, or started by other means, while the backends got ready.
       if (this.instances.get(instance.id) !== instance) continue;
+      this.heldOutput.set(instance.id, []);
       try {
         this.startInstance(instance.id);
       } catch (err) {
@@ -949,6 +964,19 @@ export class ProcessManager {
       debugTrace(
         `[restore] ${instance.id.slice(0, 8)} ${this.instances.get(instance.id)?.status ?? "gone"}`
       );
+    }
+    const timer = setTimeout(() => this.releaseHeldOutput(), RESTORE_OUTPUT_HOLD_MS);
+    timer.unref?.();
+  }
+
+  // The output held for `id`, or for every restored session, to the window now.
+  private releaseHeldOutput(id?: string) {
+    for (const key of id === undefined ? [...this.heldOutput.keys()] : [id]) {
+      const chunks = this.heldOutput.get(key);
+      if (!chunks) continue;
+      this.heldOutput.delete(key);
+      if (chunks.length === 0 || !this.mainWindow || this.mainWindow.isDestroyed()) continue;
+      this.mainWindow.webContents.send("pty-output", key, chunks.join(""));
     }
   }
 
@@ -1328,7 +1356,9 @@ export class ProcessManager {
     );
 
     ptyProcess.onData((data: string) => {
-      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      const held = this.heldOutput.get(id);
+      if (held) held.push(data);
+      else if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send("pty-output", id, data);
       }
       // Same bytes to any paired phone mirroring this instance. Also keeps the
@@ -1667,6 +1697,9 @@ export class ProcessManager {
   }
 
   resizeInstance(id: string, cols: number, rows: number) {
+    // Its terminal has mounted, which gives its size first: what a restore held for
+    // it can be drawn now.
+    this.releaseHeldOutput(id);
     const instance = this.instances.get(id);
     if (instance?.ptyProcess) {
       if (instance.backend === "opencode") this.repaintAfterShrink(instance, rows);
