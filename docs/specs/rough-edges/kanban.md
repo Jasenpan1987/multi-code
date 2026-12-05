@@ -84,7 +84,7 @@ graph TD
 
 ### T-1504: The quit question as a sheet on the window
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 4
 - **Description:** `workspace/app/src/main/index.ts` (~120-156): `before-quit` shows
   `dialog.showMessageBox(options)` with no parent, app-modal, centred on some screen, and the
@@ -101,7 +101,7 @@ graph TD
 
 ### T-1505: A session counts as working only from real input
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 4
 - **Description:** `process-manager.ts` `noteWrite` (~744) marks a session busy on every
   write, focus reports (`ESC [ I` / `ESC [ O`) and mouse reports from xterm included, so
@@ -115,7 +115,7 @@ graph TD
 
 ### T-1506: Sessions open when Multi-Code stopped start again at launch
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** 5
 - **Description:** Keep a live marker per contact in `contacts.json` (`store.ts`, persisted
   by `process-manager.ts`): set when its session starts (any way), cleared when the builder
@@ -166,3 +166,11 @@ graph TD
 ## Changelog
 
 - 2026-12-05: Generated from PRD v1.0. Two lanes: UI (T-1501..T-1503), main (T-1504..T-1506).
+- 2026-12-05: T-1504..T-1506 done and merged (04c356b). Quit asks as a sheet on the window,
+  a second quit brings it forward, and Quit Anyway asks again if another session started
+  working under the sheet; only real input (not focus, mouse or the terminal's replies to
+  the CLI's queries) makes a session busy; `open: true` in contacts.json marks a session to
+  start again at launch (kept through quit and crashes; cleared by Stop, Remove, the CLI
+  ending, or a failed start), and the sidebar's launch fold reads the list after the restore.
+  Each had a GPT review. Not checked live: an OpenCode restore (unit-tested; the real service
+  was left alone) and the box with no window (unchanged).
