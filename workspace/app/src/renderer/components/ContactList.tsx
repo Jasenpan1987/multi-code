@@ -120,7 +120,7 @@ function formatUnread(count: number): string {
 // when the drag began and `order` where the gap has taken it since; `slot` draws the
 // dragged one as the gap, once the browser has taken the drag's picture.
 type Drag = (
-  | { kind: "session"; cwd: string }
+  | { kind: "session"; cwd: string; status: Instance["status"] }
   | { kind: "project"; section: Section }
 ) & {
   /** The row's id, or the project's folder. */
@@ -273,6 +273,7 @@ export function ContactList({
   const dragNow = useRef<Drag | null>(null);
   const setDragNow = (next: Drag | null) => {
     dragNow.current = next;
+    if (!next) dragSource.current = null;
     setDrag(next);
   };
   // A drop's order, drawn until main's answer is, so no frame shows the old order.
@@ -336,13 +337,19 @@ export function ContactList({
     []
   );
 
+  // Before a change that moves the drag's targets: where they are on screen now,
+  // mid-slide included, so a slide picks up where the last one is.
+  const markSlide = (d: Drag) => {
+    const list = listRef.current;
+    if (!list) return;
+    const tops = new Map<string, number>();
+    for (const [key, el] of dragTargets(list, d)) tops.set(key, el.getBoundingClientRect().top);
+    slideFrom.current = { drag: d, tops };
+  };
+
   // Each target the last change moved slides from where it was to where it is
   // (FLIP): set back by the difference, then let go with a transition.
-  useLayoutEffect(() => {
-    // The element the drag started on left the page: its project moved to the other
-    // section (drawn anew there), the sidebar folded, or it was folded away. Its
-    // dragend never comes, so the drag ends here.
-    if (dragNow.current && !dragSource.current?.isConnected) setDragNow(null);
+  const slide = () => {
     const list = listRef.current;
     const from = slideFrom.current;
     if (!list || !from) return;
@@ -367,28 +374,32 @@ export function ContactList({
       el.style.transform = "";
       const ends = new AbortController();
       slideEnds.set(el, ends);
-      el.addEventListener(
-        "transitionend",
-        (ev) => {
-          // Its own slide only, not a child's transition bubbling up.
-          if (ev.target !== el || ev.propertyName !== "transform") return;
-          el.style.transition = "";
-          ends.abort();
-        },
-        { signal: ends.signal }
-      );
+      // Ended or cut short; its own slide only, not a child's transition bubbling up.
+      const settle = (ev: TransitionEvent) => {
+        if (ev.target !== el || ev.propertyName !== "transform") return;
+        el.style.transition = "";
+        ends.abort();
+      };
+      el.addEventListener("transitionend", settle, { signal: ends.signal });
+      el.addEventListener("transitioncancel", settle, { signal: ends.signal });
     }
-  });
-
-  // Before a change that moves the drag's targets: where they are on screen now,
-  // mid-slide included, so a slide picks up where the last one is.
-  const markSlide = (d: Drag) => {
-    const list = listRef.current;
-    if (!list) return;
-    const tops = new Map<string, number>();
-    for (const [key, el] of dragTargets(list, d)) tops.set(key, el.getBoundingClientRect().top);
-    slideFrom.current = { drag: d, tops };
   };
+
+  useLayoutEffect(() => {
+    slide();
+    // A drag that can't go on ends here, sliding back as for Esc: the element it
+    // started on left the page (its project moved to the other section and was drawn
+    // anew there, or the sidebar folded), so its dragend never comes; or the session
+    // dragged started or stopped, so the rows it was among are no longer its own.
+    const d = dragNow.current;
+    if (!d) return;
+    const session = d.kind === "session" ? instances.find((i) => i.id === d.key) : undefined;
+    if (dragSource.current?.isConnected && (d.kind === "project" || session?.status === d.status)) {
+      return;
+    }
+    markSlide(d);
+    setDragNow(null);
+  });
 
   const endDrag = () => {
     const d = dragNow.current;
@@ -501,8 +512,7 @@ export function ContactList({
   const scopeNow = (d: Drag): string[] => {
     if (d.kind === "project") return sectionCwds(d.section);
     const g = groupAt(d.cwd);
-    const status = instances.find((i) => i.id === d.key)?.status;
-    return g ? g.shown.filter((s) => s.status === status).map((s) => s.id) : [];
+    return g ? g.shown.filter((s) => s.status === d.status).map((s) => s.id) : [];
   };
 
   const startDrag = (e: React.DragEvent<HTMLElement>, next: Drag) => {
@@ -624,7 +634,15 @@ export function ContactList({
         data-slot={drag?.slot && drag.key === inst.id ? "true" : undefined}
         onDragStart={(e) => {
           const scope = g.shown.filter((s) => s.status === inst.status).map((s) => s.id);
-          startDrag(e, { kind: "session", cwd: g.cwd, key: inst.id, start: scope, order: scope, slot: false });
+          startDrag(e, {
+            kind: "session",
+            cwd: g.cwd,
+            status: inst.status,
+            key: inst.id,
+            start: scope,
+            order: scope,
+            slot: false,
+          });
         }}
         onDragEnd={endDrag}
       >
