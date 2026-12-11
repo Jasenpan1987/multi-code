@@ -84,19 +84,52 @@ export function projectNameSplitter(names: readonly string[]): (name: string) =>
   };
 }
 
-/** The header button of a project with a running session that shows its stopped
- *  sessions, and its tooltip. */
-export function showStoppedLabel(hidden: number): string {
-  return `${hidden} stopped`;
+/** The line of a project with a running session that folds its stopped sessions: its
+ *  label, open or shut, and its tooltip while shut. */
+export function showStoppedLabel(count: number): string {
+  return `${count} stopped`;
 }
 
 export function showStoppedTitle(hidden: number): string {
   return hidden === 1 ? "Show the stopped session" : `Show the ${hidden} stopped sessions`;
 }
 
-/** The same button once they are shown. */
-export const HIDE_STOPPED_LABEL = "hide stopped";
+/** Its tooltip while open. */
 export const HIDE_STOPPED_TITLE = "Fold the stopped sessions away again";
+
+/** A project's rows as drawn, around the line that folds its stopped ones. */
+export interface ProjectBody<T> {
+  running: T[];
+  /** Null when there is nothing to fold away. */
+  line: { open: boolean; label: string; title: string } | null;
+  stopped: T[];
+}
+
+/**
+ * What a project's body draws, top to bottom (PRD v1.8, B3): its running rows, the
+ * line, then the stopped rows it shows. The line is an accordion's header: right under
+ * the running rows whether it is open or shut, counting every stopped session either
+ * way, so only its arrow turns. A selected stopped session, drawn while the line is
+ * shut, sits under it with the others it stands for.
+ *
+ * `rows` is `group.shown` in the order drawn (a drag's preview can reorder it).
+ */
+export function projectBody<T extends GroupInput>(
+  group: ProjectGroup<T>,
+  rows: readonly T[]
+): ProjectBody<T> {
+  const count = group.sessions.filter((s) => s.status !== "running").length;
+  const line = group.stoppedOpen
+    ? { open: true, label: showStoppedLabel(count), title: HIDE_STOPPED_TITLE }
+    : group.hiddenStopped > 0
+      ? { open: false, label: showStoppedLabel(count), title: showStoppedTitle(group.hiddenStopped) }
+      : null;
+  return {
+    running: rows.filter((s) => s.status === "running"),
+    line,
+    stopped: rows.filter((s) => s.status !== "running"),
+  };
+}
 
 /**
  * The unread alerts of a project's sessions that aren't drawn: the stopped ones

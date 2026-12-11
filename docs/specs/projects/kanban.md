@@ -346,6 +346,17 @@ a `+` per project, and the keys working across projects.
   nothing.
 - **Blocked by:** T-1414
 
+### T-1416: the stopped line stays in its place
+- **Type:** feature
+- **Status:** done
+- **Story:** B3 (v1.8)
+- **Description:** A project's body draws its running rows, then the "N stopped" line,
+  then the stopped rows it shows (`projectBody`), so the line no longer moves below the
+  stopped rows when opened. Open or shut it reads "N stopped"; only the arrow turns.
+- **Acceptance:** the line's place is the same shut, open and shut again; a selected
+  stopped session shows under the shut line.
+- **Blocked by:** none
+
 ## Legend
 
 - **Blocks:** This task must complete before the listed tasks can start
@@ -406,3 +417,5 @@ a `+` per project, and the keys working across projects.
 - 2026-12-11: T-1415 done: the drag's gap (option B of the drag mock). Checked in a dev build
   through Chromium's own drag events (rows and projects, drop saved) and page events (Esc
   after the gap moved, release outside); the feel by hand is the builder's.
+- 2026-12-11: PRD v1.8. T-1416 done: the stopped line stays right under the running rows,
+  open or shut (measured in a dev build: the same place all three times).

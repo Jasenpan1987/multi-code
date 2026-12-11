@@ -1,6 +1,6 @@
 # PRD: Projects
 
-**Version:** 1.7
+**Version:** 1.8
 **Last Updated:** 2026-12-11
 **Status:** approved
 **Owner:** Jasen
@@ -170,11 +170,11 @@ and each project's sessions sit together.
 
 **Acceptance Criteria:**
 - [ ] Inside a project, running sessions come first, then stopped ones, each in the builder's order.
-- [ ] In a project with a running session, its stopped sessions fold away behind a "▸ N stopped" line under the project's rows (with their unread total); a click shows them, and "▾ hide stopped" folds them again. (changed v1.1 to a button in the header; changed back v1.5: in the header it left no room for the project's name)
+- [ ] In a project with a running session, its stopped sessions fold away behind a "▸ N stopped" line right under its running rows (with their unread total). A click shows them under the line, which stays where it is and reads "▾ N stopped"; a click on it folds them again, as an accordion does. N counts every stopped session, open or shut. (changed v1.1 to a button in the header; changed back v1.5: in the header it left no room for the project's name; changed v1.8: the line stays in its place when open, where it used to move below the stopped rows as "▾ hide stopped")
 - [ ] Projects with a running session come first, in the builder's order. Projects with none are under "Stopped projects (N)" at the bottom, folded by default, in the builder's order.
 - [ ] When the sidebar starts with no session running (as after every launch), "Stopped projects" is open, whatever was saved; a click shuts it as usual. (added v1.2)
 - [ ] A project whose last running session stops goes to Stopped projects; one whose session starts goes back to its place.
-- [ ] ~~The session shown in the terminal is never folded away.~~ (changed v1.1) The builder's fold wins: a header (or the shut Stopped projects) that holds the session on screen stays folded and shows a mark. A stopped session that is selected stays drawn under its project's running rows. Every way of opening a session other than a click on its row (Option+Shift+↓/↑, the notes jump, the startup notes bar, New → Go to it, a new session) opens whatever folds it away first.
+- [ ] ~~The session shown in the terminal is never folded away.~~ (changed v1.1) The builder's fold wins: a header (or the shut Stopped projects) that holds the session on screen stays folded and shows a mark. A stopped session that is selected stays drawn under its project's shut "▸ N stopped" line (changed v1.8: under the running rows, with the line below it). Every way of opening a session other than a click on its row (Option+Shift+↓/↑, the notes jump, the startup notes bar, New → Go to it, a new session) opens whatever folds it away first.
 
 ### Story B4: My order, by drag
 
@@ -257,6 +257,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.8 (2026-12-11): The builder's call: the "N stopped" line works as an accordion's header, staying right under the running rows when open, with the stopped rows under it (B3).
 - v1.7 (2026-12-11): The builder's calls. Every project has a header, one with a single session too, in both sections ("even with only one, I want it to have a group"); the one-session row, its project line, its drag as a project and its extra menu items go, and the compactness limit is dropped, with the measured cost (B1, B4, B5). A drag shows a gap that follows the pointer while the rest slide aside, in place of a thin line on the edge it would land against, which the builder took for a row divider and so thought the drag was broken (B4).
 - v1.6 (2026-12-06): The builder's call: a colour of its own for each project's header (fixed per folder), a stripe of it on its rows, and a bubble naming the project and its folder on hover.
 - v1.5 (2026-12-06): The builder's calls after looking at it: "N stopped" goes back to a line of its own under the project's rows (in the header it squeezed the name out), and one-session rows are indented like the rows under a header (flush left, they stuck out).

@@ -16,7 +16,8 @@ import {
   headerTitle,
   memberRowName,
   namedAfterFolder,
-  HIDE_STOPPED_LABEL,
+  HIDE_STOPPED_TITLE,
+  projectBody,
   setStoppedShown,
   showStoppedLabel,
   showStoppedTitle,
@@ -84,13 +85,69 @@ describe("memberRowName", () => {
   });
 });
 
+// PRD v1.8, B3: the stopped line is an accordion's header. It stays right under the
+// running rows, open or shut, and the stopped rows open under it.
+describe("projectBody", () => {
+  const items: GroupInput[] = [
+    { id: "r1", cwd: SHOP, status: "running" },
+    { id: "x1", cwd: SHOP, status: "stopped" },
+    { id: "r2", cwd: SHOP, status: "running" },
+    { id: "x2", cwd: SHOP, status: "stopped" },
+    { id: "x3", cwd: SHOP, status: "stopped" },
+  ];
+  const body = (fold: FoldState, selected: string | null = null) => {
+    const [g] = projectGroups(items, new Map(), fold, selected).running;
+    const b = projectBody(g, g.shown);
+    return { running: b.running.map((s) => s.id), line: b.line, stopped: b.stopped.map((s) => s.id) };
+  };
+
+  it("puts the line under the running rows, shut", () => {
+    expect(body(EMPTY_FOLD)).toEqual({
+      running: ["r1", "r2"],
+      line: { open: false, label: "3 stopped", title: "Show the 3 stopped sessions" },
+      stopped: [],
+    });
+  });
+
+  it("keeps the line in its place when open, the stopped rows under it", () => {
+    expect(body({ ...EMPTY_FOLD, stoppedShown: [SHOP] })).toEqual({
+      running: ["r1", "r2"],
+      line: { open: true, label: "3 stopped", title: HIDE_STOPPED_TITLE },
+      stopped: ["x1", "x2", "x3"],
+    });
+  });
+
+  it("draws a selected stopped session under the shut line, which still counts it", () => {
+    expect(body(EMPTY_FOLD, "x2")).toEqual({
+      running: ["r1", "r2"],
+      line: { open: false, label: "3 stopped", title: "Show the 2 stopped sessions" },
+      stopped: ["x2"],
+    });
+  });
+
+  it("has no line with nothing to fold away", () => {
+    const one: GroupInput[] = [
+      { id: "r1", cwd: SHOP, status: "running" },
+      { id: "x1", cwd: SHOP, status: "stopped" },
+    ];
+    const [g] = projectGroups(one, new Map(), EMPTY_FOLD, "x1").running;
+    expect(projectBody(g, g.shown).line).toBeNull();
+    const [dead] = projectGroups(
+      [{ id: "x9", cwd: "/work/old", status: "stopped" }],
+      new Map(),
+      { ...EMPTY_FOLD, stoppedProjectsOpen: true },
+      null
+    ).stopped;
+    expect(projectBody(dead, dead.shown)).toEqual({ running: [], line: null, stopped: dead.shown });
+  });
+});
+
 describe("labels", () => {
   it("counts the stopped sessions the header's button shows", () => {
     expect(showStoppedLabel(1)).toBe("1 stopped");
     expect(showStoppedLabel(3)).toBe("3 stopped");
     expect(showStoppedTitle(1)).toBe("Show the stopped session");
     expect(showStoppedTitle(3)).toBe("Show the 3 stopped sessions");
-    expect(HIDE_STOPPED_LABEL).toBe("hide stopped");
   });
 
   it("says what Stopped projects holds", () => {

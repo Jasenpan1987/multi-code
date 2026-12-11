@@ -13,17 +13,14 @@ import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessio
 import { swallowHeldKeyRepeats } from "./dropFlow";
 import { headerColors, type ProjectColors } from "./projectColors";
 import {
-  HIDE_STOPPED_LABEL,
-  HIDE_STOPPED_TITLE,
   foldAllOthers,
   headerTitle,
   hiddenUnread,
   memberRowName,
   newSessionChoices,
+  projectBody,
   projectNameSplitter,
   setStoppedShown,
-  showStoppedLabel,
-  showStoppedTitle,
   stoppedProjectsTitle,
   worktreeTag,
   toggleProjectFold,
@@ -704,25 +701,36 @@ export function ContactList({
   // in that folder.
   const renderProject = (g: ProjectGroup<Instance>, section: Section) => {
     const hidden = hiddenUnread(g, unreadCounts);
-    // The header's own buttons: a click on one leaves the header's fold alone.
-    // "▸ N stopped" under the project's rows, "▾ hide stopped" once they show: a line
-    // of its own, so the header keeps its width for the project's name.
-    const stoppedLine = (shown: boolean, label: string, title: string) => (
+    // The project's rows around the line that folds its stopped ones: "▸ N stopped"
+    // right under the running rows, and "▾ N stopped" in the same place once they show
+    // under it, as an accordion's header (projectBody). A line of its own, so the
+    // header keeps its width for the project's name; a click on it leaves the
+    // header's fold alone.
+    const body = projectBody(
+      g,
+      inPreviewOrder(
+        g.shown,
+        (s) => s.id,
+        preview?.kind === "session" && preview.cwd === g.cwd ? preview.order : null
+      )
+    );
+    const stoppedLine = (line: NonNullable<typeof body.line>) => (
       <button
         type="button"
         className="group-stopped"
-        title={title}
+        title={line.title}
+        aria-expanded={line.open}
         onClick={(e) => {
           e.stopPropagation();
-          void updateFold((f) => setStoppedShown(f, g.cwd, shown));
+          void updateFold((f) => setStoppedShown(f, g.cwd, !line.open));
         }}
       >
         <span className="group-stopped-arrow" aria-hidden="true">
-          {shown ? "▸" : "▾"}
+          {line.open ? "▾" : "▸"}
         </span>
-        {label}
+        {line.label}
         {/* Alerts of the stopped sessions it hides, which nothing else shows. */}
-        {shown && hidden > 0 && (
+        {!line.open && hidden > 0 && (
           <span className="unread-badge group-stopped-unread">{formatUnread(hidden)}</span>
         )}
       </button>
@@ -814,19 +822,9 @@ export function ContactList({
         </div>
         {!g.folded && (
           <div className="group-body">
-            {inPreviewOrder(
-              g.shown,
-              (s) => s.id,
-              preview?.kind === "session" && preview.cwd === g.cwd ? preview.order : null
-            ).map((inst) => renderRow(inst, g))}
-            {/* Both are false on a folded header (projectGroups). */}
-            {g.hiddenStopped > 0 &&
-              stoppedLine(
-                true,
-                showStoppedLabel(g.hiddenStopped),
-                showStoppedTitle(g.hiddenStopped)
-              )}
-            {g.stoppedOpen && stoppedLine(false, HIDE_STOPPED_LABEL, HIDE_STOPPED_TITLE)}
+            {body.running.map((inst) => renderRow(inst, g))}
+            {body.line && stoppedLine(body.line)}
+            {body.stopped.map((inst) => renderRow(inst, g))}
           </div>
         )}
       </div>
