@@ -134,15 +134,18 @@ type Drag = (
 // and the list's handlers tell it from files dragged in from Finder.
 const DRAG_TYPE = "application/x-multi-code-sidebar";
 
-// A drag event of the list's own drag, while one is on. Only its own: a drag whose
-// row was taken off the list (its project went into a shut "Stopped projects") never
-// gets its dragend, and files dragged in later must not drop as a move.
+// A drag event of the list's own drag, while one is on. Only its own: files dragged in
+// from Finder must never drop as a move, whatever state a drag left behind.
 function ownDrag(e: React.DragEvent, drag: Drag | null): drag is Drag {
   return drag !== null && e.dataTransfer.types.includes(DRAG_TYPE);
 }
 
 // How long a row or project takes to slide aside for the gap, as in the mock.
 const SLIDE_MS = 140;
+
+// Each sliding element's one listener for the end of its slide, so a slide cut short
+// by the next one leaves none behind.
+const slideEnds = new WeakMap<HTMLElement, AbortController>();
 
 // What the drag moves, by key: the rows of its scope, or the blocks of its section's
 // projects. Only these slide; a project's rows ride along with its block.
@@ -277,6 +280,9 @@ export function ContactList({
   // Set by a drop on the list; a drag that ends without one (Esc, or let go outside
   // the list) slides everything back.
   const dropped = useRef(false);
+  // The element the drag started on. Its dragend is what ends the drag, so the drag
+  // also ends once that element is off the page (the layout effect below).
+  const dragSource = useRef<HTMLElement | null>(null);
   // Where the drag's targets were on screen before a change moved them, for the slide.
   const slideFrom = useRef<{ drag: Drag; tops: Map<string, number> } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -333,20 +339,20 @@ export function ContactList({
   // Each target the last change moved slides from where it was to where it is
   // (FLIP): set back by the difference, then let go with a transition.
   useLayoutEffect(() => {
+    // The element the drag started on left the page: its project moved to the other
+    // section (drawn anew there), the sidebar folded, or it was folded away. Its
+    // dragend never comes, so the drag ends here.
+    if (dragNow.current && !dragSource.current?.isConnected) setDragNow(null);
     const list = listRef.current;
-    if (!list) return;
-    // The dragged row or project went off the list (its project into a shut "Stopped
-    // projects"): its dragend never comes, so the drag ends here.
-    const d = dragNow.current;
-    if (d && !dragTargets(list, d).has(d.key)) setDragNow(null);
     const from = slideFrom.current;
-    if (!from) return;
+    if (!list || !from) return;
     slideFrom.current = null;
     for (const [key, el] of dragTargets(list, from.drag)) {
       const top = from.tops.get(key);
       if (top === undefined) continue;
       // Measured without a slide still under way, which would be counted twice: the
       // recorded top has it already.
+      slideEnds.get(el)?.abort();
       el.style.transition = "none";
       el.style.transform = "";
       const dy = top - el.getBoundingClientRect().top;
@@ -359,12 +365,17 @@ export function ContactList({
       void el.offsetHeight;
       el.style.transition = `transform ${SLIDE_MS}ms ease`;
       el.style.transform = "";
+      const ends = new AbortController();
+      slideEnds.set(el, ends);
       el.addEventListener(
         "transitionend",
-        () => {
+        (ev) => {
+          // Its own slide only, not a child's transition bubbling up.
+          if (ev.target !== el || ev.propertyName !== "transform") return;
           el.style.transition = "";
+          ends.abort();
         },
-        { once: true }
+        { signal: ends.signal }
       );
     }
   });
@@ -494,8 +505,10 @@ export function ContactList({
     return g ? g.shown.filter((s) => s.status === status).map((s) => s.id) : [];
   };
 
-  const startDrag = (e: React.DragEvent, next: Drag) => {
+  const startDrag = (e: React.DragEvent<HTMLElement>, next: Drag) => {
+    // A row's dragstart stops here, so nothing its project's block may handle takes it.
     e.stopPropagation();
+    dragSource.current = e.currentTarget;
     setNameTip(null);
     dropped.current = false;
     setDragNow(next);
