@@ -85,13 +85,17 @@ export function projectNameSplitter(names: readonly string[]): (name: string) =>
 }
 
 /** The line of a project with a running session that folds its stopped sessions: its
- *  label, open or shut, and its tooltip while shut. */
+ *  label, open or shut, and its tooltip while shut. The tooltip names what a click
+ *  shows: with a selected stopped session drawn already, the others. */
 export function showStoppedLabel(count: number): string {
   return `${count} stopped`;
 }
 
-export function showStoppedTitle(hidden: number): string {
-  return hidden === 1 ? "Show the stopped session" : `Show the ${hidden} stopped sessions`;
+export function showStoppedTitle(hidden: number, count = hidden): string {
+  const other = hidden < count ? " other" : "";
+  return hidden === 1
+    ? `Show the${other} stopped session`
+    : `Show the ${hidden}${other} stopped sessions`;
 }
 
 /** Its tooltip while open. */
@@ -122,7 +126,11 @@ export function projectBody<T extends GroupInput>(
   const line = group.stoppedOpen
     ? { open: true, label: showStoppedLabel(count), title: HIDE_STOPPED_TITLE }
     : group.hiddenStopped > 0
-      ? { open: false, label: showStoppedLabel(count), title: showStoppedTitle(group.hiddenStopped) }
+      ? {
+          open: false,
+          label: showStoppedLabel(count),
+          title: showStoppedTitle(group.hiddenStopped, count),
+        }
       : null;
   return {
     running: rows.filter((s) => s.status === "running"),
@@ -133,7 +141,7 @@ export function projectBody<T extends GroupInput>(
 
 /**
  * The unread alerts of a project's sessions that aren't drawn: the stopped ones
- * behind its "N stopped" button, for the small badge on it. A stopped session keeps
+ * behind its shut "N stopped" line, for the small badge on it. A stopped session keeps
  * the alerts it had when it stopped, and nothing else would show them.
  */
 export function hiddenUnread<T extends GroupInput>(
@@ -204,7 +212,7 @@ export function toggleProjectFold(fold: FoldState, cwd: string): FoldState {
   };
 }
 
-/** The header's "N stopped" (shown: true) and "hide stopped" (shown: false). */
+/** A click on the "N stopped" line: open it (shown: true) or shut it (shown: false). */
 export function setStoppedShown(fold: FoldState, cwd: string, shown: boolean): FoldState {
   const others = fold.stoppedShown.filter((c) => c !== cwd);
   return { ...fold, stoppedShown: shown ? [...others, cwd] : others };

@@ -340,7 +340,7 @@ describe("projectGroups — folding", () => {
     expect(shop).toMatchObject({ stoppedOpen: true, hiddenStopped: 0 });
   });
 
-  it("draws no '▾ hide stopped' for a project with nothing stopped", () => {
+  it("draws no open '▾ N stopped' for a project with nothing stopped", () => {
     const items: Row[] = [
       { id: "a", cwd: "/x/p", status: "running" },
       { id: "b", cwd: "/x/p", status: "running" },

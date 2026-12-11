@@ -120,7 +120,7 @@ describe("projectBody", () => {
   it("draws a selected stopped session under the shut line, which still counts it", () => {
     expect(body(EMPTY_FOLD, "x2")).toEqual({
       running: ["r1", "r2"],
-      line: { open: false, label: "3 stopped", title: "Show the 2 stopped sessions" },
+      line: { open: false, label: "3 stopped", title: "Show the 2 other stopped sessions" },
       stopped: ["x2"],
     });
   });
@@ -148,6 +148,9 @@ describe("labels", () => {
     expect(showStoppedLabel(3)).toBe("3 stopped");
     expect(showStoppedTitle(1)).toBe("Show the stopped session");
     expect(showStoppedTitle(3)).toBe("Show the 3 stopped sessions");
+    // A selected stopped session is drawn already: the click shows the others.
+    expect(showStoppedTitle(1, 2)).toBe("Show the other stopped session");
+    expect(showStoppedTitle(2, 3)).toBe("Show the 2 other stopped sessions");
   });
 
   it("says what Stopped projects holds", () => {

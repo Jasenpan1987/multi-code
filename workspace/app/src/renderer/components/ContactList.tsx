@@ -694,8 +694,8 @@ export function ContactList({
   };
 
   // One project: a header the builder folds with a click, then its rows, also for a
-  // project with one session (PRD v1.7). Unfolded, "N stopped" or "hide stopped"
-  // follows the rows when the project runs and has stopped sessions. Folded, the
+  // project with one session (PRD v1.7). Unfolded, the "N stopped" line sits under
+  // the running rows when the project runs and has stopped sessions. Folded, the
   // header sums up what it hides: the count, the unread total, a dot while one works,
   // and a mark when the session shown is inside. Hovering it shows "+", a new session
   // in that folder.

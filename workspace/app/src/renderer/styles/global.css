@@ -651,7 +651,8 @@ body,
   }
 }
 
-/* "N stopped" / "hide stopped": a small text button, quieter than the name. */
+/* The "N stopped" line under a project's running rows: a small text button, quieter
+   than the name, that opens and shuts in place. */
 .group-stopped {
   display: flex;
   align-items: center;

@@ -83,9 +83,11 @@ export interface ProjectGroup<T extends GroupInput> {
   sessions: T[];
   /** The rows drawn, in that order, after the folding rules and the section's fold. */
   shown: T[];
-  /** How many stopped rows "N stopped" stands for; 0 means it isn't drawn. */
+  /** How many stopped rows the shut "N stopped" line hides (a selected one is drawn);
+   *  0 with `stoppedOpen` false means the line isn't drawn. Its label counts every
+   *  stopped session (projectBody). */
   hiddenStopped: number;
-  /** The stopped rows are shown, so "hide stopped" is drawn. */
+  /** The stopped rows are shown, under the open "N stopped" line. */
   stoppedOpen: boolean;
   /** The header is drawn folded: the builder's fold, also with the selected session
    *  inside. Every project has a header, a one-session project too (PRD v1.7). */
@@ -139,8 +141,8 @@ export function projectName(cwd: string): string {
  * says what holds it so the UI can mark that header or label. Opening what hides a
  * session is revealSession's, called where a session gets selected without a click on
  * its row. One exception, as in the mock: a running project's selected stopped session
- * is drawn under the running rows and the rest stay behind "N stopped", N not counting
- * it, so that button opens and closes as usual and needs no reveal.
+ * is drawn while the rest stay behind the shut "N stopped" line (`hiddenStopped` not
+ * counting it), so that line opens and shuts as usual and needs no reveal.
  *
  * An alert never unfolds anything: unread counts only feed the totals.
  */
