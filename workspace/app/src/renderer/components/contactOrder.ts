@@ -59,12 +59,20 @@ export function inPreviewOrder<T>(
  * moveProjectInOrder): the dragged key before the one now after it, or after the one
  * before it when it ended last. Null when the order is the one the drag started
  * from, so nothing is sent.
+ *
+ * Only keys still in the scope (`scopeNow`) count: a neighbour that left it during the
+ * drag (a project whose last session stopped, a row removed) is no place to land
+ * against, and a move against it would land somewhere the gap never showed.
  */
 export function dropIntent(
-  start: readonly string[],
-  order: readonly string[],
-  dragKey: string
+  startAll: readonly string[],
+  orderAll: readonly string[],
+  dragKey: string,
+  scopeNow: readonly string[]
 ): { targetKey: string; placeBefore: boolean } | null {
+  const present = new Set(scopeNow);
+  const start = startAll.filter((key) => present.has(key));
+  const order = orderAll.filter((key) => present.has(key));
   if (order.length === start.length && order.every((key, i) => key === start[i])) return null;
   const at = order.indexOf(dragKey);
   if (at === -1 || order.length < 2) return null;

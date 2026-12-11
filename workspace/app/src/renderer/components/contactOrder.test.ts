@@ -59,21 +59,36 @@ describe("dropIntent", () => {
   const start = ["1", "2", "3", "4"];
 
   it("is nothing when the gap is back where it started", () => {
-    expect(dropIntent(start, [...start], "3")).toBeNull();
+    expect(dropIntent(start, [...start], "3", start)).toBeNull();
   });
 
   it("is before the next one, or after the last one at the end", () => {
-    expect(dropIntent(start, ["1", "3", "2", "4"], "3")).toEqual({
+    expect(dropIntent(start, ["1", "3", "2", "4"], "3", start)).toEqual({
       targetKey: "2",
       placeBefore: true,
     });
-    expect(dropIntent(start, ["2", "3", "4", "1"], "1")).toEqual({
+    expect(dropIntent(start, ["2", "3", "4", "1"], "1", start)).toEqual({
       targetKey: "4",
       placeBefore: false,
     });
   });
 
   it("is nothing for a key that isn't there", () => {
-    expect(dropIntent(start, ["2", "1", "3", "4"], "9")).toBeNull();
+    expect(dropIntent(start, ["2", "1", "3", "4"], "9", start)).toBeNull();
+    // The dragged one itself left the scope during the drag.
+    expect(dropIntent(start, ["2", "1", "3", "4"], "1", ["2", "3", "4"])).toBeNull();
+  });
+
+  // The review's case: A dragged just above B, and B's last session stopped during the
+  // drag, so B went to Stopped projects. A lands against what is still there.
+  it("lands against what is still in the scope", () => {
+    const projects = ["A", "C", "B", "D"];
+    const gap = ["C", "A", "B", "D"];
+    expect(dropIntent(projects, gap, "A", ["A", "C", "D"])).toEqual({
+      targetKey: "D",
+      placeBefore: true,
+    });
+    // With the gap back in its place among what is left, nothing is sent.
+    expect(dropIntent(projects, ["A", "B", "C", "D"], "A", ["A", "C", "D"])).toBeNull();
   });
 });

@@ -130,8 +130,16 @@ type Drag = (
   slot: boolean;
 };
 
-// The drag's own data type: not text, so a text field it is let go over takes nothing.
+// The drag's own data type: not text, so a text field it is let go over takes nothing,
+// and the list's handlers tell it from files dragged in from Finder.
 const DRAG_TYPE = "application/x-multi-code-sidebar";
+
+// A drag event of the list's own drag, while one is on. Only its own: a drag whose
+// row was taken off the list (its project went into a shut "Stopped projects") never
+// gets its dragend, and files dragged in later must not drop as a move.
+function ownDrag(e: React.DragEvent, drag: Drag | null): drag is Drag {
+  return drag !== null && e.dataTransfer.types.includes(DRAG_TYPE);
+}
 
 // How long a row or project takes to slide aside for the gap, as in the mock.
 const SLIDE_MS = 140;
@@ -325,21 +333,39 @@ export function ContactList({
   // Each target the last change moved slides from where it was to where it is
   // (FLIP): set back by the difference, then let go with a transition.
   useLayoutEffect(() => {
-    const from = slideFrom.current;
     const list = listRef.current;
-    if (!from || !list) return;
+    if (!list) return;
+    // The dragged row or project went off the list (its project into a shut "Stopped
+    // projects"): its dragend never comes, so the drag ends here.
+    const d = dragNow.current;
+    if (d && !dragTargets(list, d).has(d.key)) setDragNow(null);
+    const from = slideFrom.current;
+    if (!from) return;
     slideFrom.current = null;
     for (const [key, el] of dragTargets(list, from.drag)) {
       const top = from.tops.get(key);
       if (top === undefined) continue;
-      const dy = top - el.getBoundingClientRect().top;
-      if (dy === 0) continue;
+      // Measured without a slide still under way, which would be counted twice: the
+      // recorded top has it already.
       el.style.transition = "none";
+      el.style.transform = "";
+      const dy = top - el.getBoundingClientRect().top;
+      if (dy === 0) {
+        el.style.transition = "";
+        continue;
+      }
       el.style.transform = `translateY(${dy}px)`;
       // Lays the start out, so the transition runs from it.
       void el.offsetHeight;
       el.style.transition = `transform ${SLIDE_MS}ms ease`;
       el.style.transform = "";
+      el.addEventListener(
+        "transitionend",
+        () => {
+          el.style.transition = "";
+        },
+        { once: true }
+      );
     }
   });
 
@@ -459,8 +485,16 @@ export function ContactList({
   // The drawn order: a drag's, or a drop's until main's answer is drawn.
   const preview = drag ?? settling;
 
+  // A drag's scope as the list is now: its section's projects, or its project's rows
+  // drawn in the dragged session's state.
+  const scopeNow = (d: Drag): string[] => {
+    if (d.kind === "project") return sectionCwds(d.section);
+    const g = groupAt(d.cwd);
+    const status = instances.find((i) => i.id === d.key)?.status;
+    return g ? g.shown.filter((s) => s.status === status).map((s) => s.id) : [];
+  };
+
   const startDrag = (e: React.DragEvent, next: Drag) => {
-    // A row's drag would bubble to its project's block.
     e.stopPropagation();
     setNameTip(null);
     dropped.current = false;
@@ -480,7 +514,7 @@ export function ContactList({
   // the pointer once the pointer is beyond its middle (slotMove), by layout position.
   const overList = (e: React.DragEvent<HTMLDivElement>) => {
     const d = dragNow.current;
-    if (!d) return;
+    if (!ownDrag(e, d)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     const list = e.currentTarget;
@@ -501,11 +535,11 @@ export function ContactList({
   // to the order it has stored (moveInstance, moveProject).
   const dropOnList = (e: React.DragEvent<HTMLDivElement>) => {
     const d = dragNow.current;
-    if (!d) return;
+    if (!ownDrag(e, d)) return;
     e.preventDefault();
     dropped.current = true;
     setDragNow(null);
-    const intent = dropIntent(d.start, d.order, d.key);
+    const intent = dropIntent(d.start, d.order, d.key, scopeNow(d));
     if (!intent) return;
     const settle = { ...d, slot: false };
     setSettling(settle);
