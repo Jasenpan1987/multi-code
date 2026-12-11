@@ -183,7 +183,9 @@ and each project's sessions sit together.
 **So that** my main projects stay on top
 
 **Acceptance Criteria:**
-- [ ] Dragging a header moves the project among projects of its group (running or Stopped projects). Dragging a session moves it inside its project only. (changed v1.7: there is no one-session row to drag as its project)
+- [ ] Dragging a header moves the project among projects of its group (running or Stopped projects). Dragging a session moves it inside its project only, among the sessions in its own state (running or stopped). (changed v1.7: there is no one-session row to drag as its project)
+- [ ] While dragging, the session or project being dragged is a dashed gap in its own place, as tall as it is (for a project, its whole block with its rows). The gap follows the pointer among the places it can land, and what it passes slides aside, so the list always shows the result of letting go. The gap moves past a neighbour once the pointer is beyond that neighbour's middle, so it doesn't flicker on a boundary. (added v1.7; the builder's pick of option B in `.omt/probes/drag-gap/drag-gap.html`)
+- [ ] Letting go over the list puts it where the gap is. Esc, or letting go outside the list, puts everything back as it was and saves nothing. (added v1.7)
 - [ ] The order is kept across restarts.
 - [ ] A new or duplicated session goes to the top of its project; a session in a folder with no project yet makes a project at the top.
 
@@ -255,7 +257,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
-- v1.7 (2026-12-11): The builder's call: every project has a header, one with a single session too, in both sections ("even with only one, I want it to have a group"). The one-session row, its project line, its drag as a project and its extra menu items go; the compactness limit is dropped, with the measured cost.
+- v1.7 (2026-12-11): The builder's calls. Every project has a header, one with a single session too, in both sections ("even with only one, I want it to have a group"); the one-session row, its project line, its drag as a project and its extra menu items go, and the compactness limit is dropped, with the measured cost (B1, B4, B5). A drag shows a gap that follows the pointer while the rest slide aside, in place of a thin line on the edge it would land against, which the builder took for a row divider and so thought the drag was broken (B4).
 - v1.6 (2026-12-06): The builder's call: a colour of its own for each project's header (fixed per folder), a stripe of it on its rows, and a bubble naming the project and its folder on hover.
 - v1.5 (2026-12-06): The builder's calls after looking at it: "N stopped" goes back to a line of its own under the project's rows (in the header it squeezed the name out), and one-session rows are indented like the rows under a header (flush left, they stuck out).
 - v1.4 (2026-12-05): The small avatar for every row is replaced: seeing it, the builder wants the full size for every row (`docs/specs/rough-edges/prd.md`, Story 1).

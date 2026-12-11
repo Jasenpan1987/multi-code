@@ -378,6 +378,8 @@ body,
   flex: 1;
   overflow-y: auto;
   padding: 2px 0;
+  /* The offsetParent of the project blocks, so a drag reads their places in it. */
+  position: relative;
 }
 
 .sidebar-placeholder {
@@ -545,20 +547,6 @@ body,
    `font-weight: normal` because `.contact-item.unread` bolds the whole row, and
    a number that thickens on every notification reads as if it changed.
    `tabular-nums` keeps it from shifting width as the digits change. */
-/* Drag to reorder. The row being carried fades; the row you are over grows a line on
-   the edge the drop will land against, so the result is visible before letting go. */
-.contact-item[data-dragging="true"] {
-  opacity: 0.4;
-}
-
-.contact-item[data-drop="before"] {
-  box-shadow: inset 0 2px 0 0 #4a8ac4;
-}
-
-.contact-item[data-drop="after"] {
-  box-shadow: inset 0 -2px 0 0 #4a8ac4;
-}
-
 /* Projects (epic projects): sessions grouped under their folder. The look is the
    approved mock's (.omt/probes/t3-ideas/group-by-project.html). Sidebar chrome, so
    the same in every theme; the OpenCode skin re-tints it with the rest of the
@@ -733,33 +721,8 @@ body,
   background: #e3edfa;
 }
 
-/* A project being dragged fades; the project it would land next to grows a line along
-   its block's top or bottom edge, over its header and rows. */
 .project-group {
   position: relative;
-}
-
-.project-group[data-dragging="true"] {
-  opacity: 0.4;
-}
-
-.project-group[data-drop]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #4a8ac4;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.project-group[data-drop="before"]::after {
-  top: -1px;
-}
-
-.project-group[data-drop="after"]::after {
-  bottom: -1px;
 }
 
 /* In "Stopped projects": nothing runs, so the name steps back. */
@@ -3069,9 +3032,6 @@ button.secretary-bar-title:hover .secretary-bar-name {
 .app-container[data-backend="opencode"] .group-add:hover {
   background: #e3f5e7;
 }
-.app-container[data-backend="opencode"] .project-group[data-drop]::after {
-  background: #3a9e54;
-}
 .app-container[data-backend="opencode"] .group-stopped:hover {
   color: #175c2e;
 }
@@ -4598,4 +4558,28 @@ button.secretary-bar-title:hover .secretary-bar-name {
 .name-tip-title {
   display: block;
   font-weight: bold;
+}
+
+/* Drag to reorder (PRD v1.7, B4): the row or project being dragged is a dashed gap in
+   its own place, and the gap follows the pointer while the rest slide aside, so the
+   builder sees where it lands before letting go. Its content keeps the gap's size,
+   unseen. Last in the file, so it wins over the selected row and the OpenCode skin;
+   a stopped row's gap is as plain as a running one's. */
+.sidebar .contact-list .contact-item[data-slot="true"],
+.sidebar .contact-list .project-group[data-slot="true"] {
+  opacity: 1;
+  background: rgba(74, 138, 196, 0.16);
+  outline: 2px dashed #4a8ac4;
+  outline-offset: -4px;
+  border-radius: 4px;
+}
+
+.sidebar .contact-list .contact-item[data-slot="true"] > *,
+.sidebar .contact-list .project-group[data-slot="true"] > * {
+  visibility: hidden;
+}
+
+.app-container[data-backend="opencode"] .sidebar .contact-list [data-slot="true"] {
+  background: rgba(58, 158, 84, 0.16);
+  outline-color: #3a9e54;
 }

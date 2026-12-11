@@ -4,7 +4,6 @@
 // needs, out of ContactList so it can be tested without a DOM.
 
 import {
-  moveProjectInOrder,
   projectName,
   type FoldState,
   type GroupInput,
@@ -113,32 +112,6 @@ export function hiddenUnread<T extends GroupInput>(
     (n, s) => n + (shown.has(s.id) ? 0 : (unread.get(s.id) ?? 0)),
     0
   );
-}
-
-/**
- * Whether dropping project `dragCwd` before or after `targetCwd` changes the order of
- * the projects of its section (`sectionCwds`, in drawn order). The stored order also
- * holds the other section's projects, so a move can change it and still leave the
- * section as it was: with stored [R1, S, R2] and R1 dropped before R2, S moves above
- * R1 but the running projects stay R1, R2. Such a drop sends nothing.
- */
-export function projectDropChanges(
-  ids: string[],
-  cwdOf: (id: string) => string | undefined,
-  sectionCwds: readonly string[],
-  dragCwd: string,
-  targetCwd: string,
-  placeBefore: boolean
-): boolean {
-  const next = moveProjectInOrder(ids, cwdOf, dragCwd, targetCwd, placeBefore);
-  if (next === ids) return false;
-  const inSection = new Set(sectionCwds);
-  const order: string[] = [];
-  for (const id of next) {
-    const cwd = cwdOf(id);
-    if (cwd !== undefined && inSection.has(cwd) && !order.includes(cwd)) order.push(cwd);
-  }
-  return order.some((cwd, i) => cwd !== sectionCwds[i]);
 }
 
 /** One item of a "new session" menu: which tool, what it says, and whether it can. */

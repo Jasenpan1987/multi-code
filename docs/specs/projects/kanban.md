@@ -332,6 +332,20 @@ a `+` per project, and the keys working across projects.
   other projects" treat a one-session project as any other.
 - **Blocked by:** none
 
+### T-1415: a drag shows its gap
+- **Type:** feature
+- **Status:** done
+- **Story:** B4 (v1.7)
+- **Description:** The dragged row or project turns into a dashed gap in its place; the
+  gap follows the pointer among its scope (the project's rows in its state, or its
+  section's projects), crossing a neighbour's middle to swap, and the rest slide (FLIP,
+  140 ms). Letting go over the list sends one intent; Esc or a release outside puts the
+  order back. The drag carries its own data type, so a text field takes nothing.
+- **Acceptance:** 3 dragged between 1 and 2 gives 1 3 2 4, and a pointer wiggling on the
+  boundary leaves the gap still; Esc after the gap moved restores the order and saves
+  nothing.
+- **Blocked by:** T-1414
+
 ## Legend
 
 - **Blocks:** This task must complete before the listed tasks can start
@@ -389,3 +403,6 @@ a `+` per project, and the keys working across projects.
 - 2026-12-06: Released as 0.12.0 together with the rough-edges epic (GitHub Release v0.12.0, master 51825d2).
 - 2026-12-11: PRD v1.7. T-1414 done: every project has a header (measured cost: 20 px per
   one-session project; on the builder's shape 819 to 879 px with Stopped projects shut).
+- 2026-12-11: T-1415 done: the drag's gap (option B of the drag mock). Checked in a dev build
+  through Chromium's own drag events (rows and projects, drop saved) and page events (Esc
+  after the gap moved, release outside); the feel by hand is the builder's.

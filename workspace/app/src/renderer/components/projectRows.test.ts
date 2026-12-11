@@ -12,7 +12,6 @@ import {
   foldAllOthers,
   hiddenUnread,
   newSessionChoices,
-  projectDropChanges,
   unfoldAll,
   headerTitle,
   memberRowName,
@@ -174,35 +173,6 @@ describe("hiddenUnread", () => {
     const shown = { ...EMPTY_FOLD, stoppedShown: [SHOP] };
     const [shop] = projectGroups(rows, unread, shown, null).running;
     expect(hiddenUnread(shop, unread)).toBe(0);
-  });
-});
-
-describe("projectDropChanges", () => {
-  // A project is the first letter: r and q run, s doesn't.
-  const byLetter = (id: string) => id[0];
-
-  it("is true for a drop that reorders the section's projects", () => {
-    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "r", "q", false)).toBe(
-      true
-    );
-    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "q", "r", true)).toBe(
-      true
-    );
-  });
-
-  it("is false for a drop that only moves the other section's projects", () => {
-    // R1 before R2 puts S above R1 in the stored order; the running pair stays R, Q.
-    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "r", "q", true)).toBe(
-      false
-    );
-    expect(projectDropChanges(["r1", "s1", "q1"], byLetter, ["r", "q"], "q", "r", false)).toBe(
-      false
-    );
-  });
-
-  it("is false for a drop in place", () => {
-    expect(projectDropChanges(["r1", "q1"], byLetter, ["r", "q"], "r", "r", true)).toBe(false);
-    expect(projectDropChanges(["r1", "q1"], byLetter, ["r", "q"], "r", "q", true)).toBe(false);
   });
 });
 

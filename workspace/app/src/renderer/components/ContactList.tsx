@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Avatar } from "./Avatar";
@@ -7,7 +7,7 @@ import { DuplicateDialog } from "./DuplicateDialog";
 import type { DuplicateChoice } from "./duplicateOptions";
 import { vsCodeErrorMessage } from "./QuickActionsSection";
 import { contextFillHue, formatContextPercent, formatTokens } from "./formatTokens";
-import { dropsBefore } from "./contactOrder";
+import { dropIntent, inPreviewOrder, slotMove } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 import { swallowHeldKeyRepeats } from "./dropFlow";
@@ -20,7 +20,6 @@ import {
   hiddenUnread,
   memberRowName,
   newSessionChoices,
-  projectDropChanges,
   projectNameSplitter,
   setStoppedShown,
   showStoppedLabel,
@@ -35,7 +34,6 @@ import {
 import type { FoldChange } from "../hooks/useSidebarFold";
 import type { SelectSource } from "./sessionJump";
 import {
-  projectOf,
   type GroupedList,
   type ProjectGroup,
 } from "../../shared/projectGroups";
@@ -116,11 +114,51 @@ function formatUnread(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
 
-// What is being dragged: one session, inside its own project, or a whole project, by
-// its header, among the projects of its section.
-type Drag =
-  | { kind: "session"; id: string }
-  | { kind: "project"; cwd: string; section: Section };
+// What is being dragged, and the list as drawn meanwhile (PRD v1.7, B4; contactOrder):
+// one session, among the rows of its project in its own state, or a whole project, by
+// its header, among the projects of its section. `start` is that scope top to bottom
+// when the drag began and `order` where the gap has taken it since; `slot` draws the
+// dragged one as the gap, once the browser has taken the drag's picture.
+type Drag = (
+  | { kind: "session"; cwd: string }
+  | { kind: "project"; section: Section }
+) & {
+  /** The row's id, or the project's folder. */
+  key: string;
+  start: readonly string[];
+  order: readonly string[];
+  slot: boolean;
+};
+
+// The drag's own data type: not text, so a text field it is let go over takes nothing.
+const DRAG_TYPE = "application/x-multi-code-sidebar";
+
+// How long a row or project takes to slide aside for the gap, as in the mock.
+const SLIDE_MS = 140;
+
+// What the drag moves, by key: the rows of its scope, or the blocks of its section's
+// projects. Only these slide; a project's rows ride along with its block.
+function dragTargets(list: HTMLElement, drag: Drag): Map<string, HTMLElement> {
+  const scope = new Set(drag.start);
+  const found = new Map<string, HTMLElement>();
+  const selector = drag.kind === "session" ? ".contact-item[data-id]" : ".project-group[data-cwd]";
+  for (const el of list.querySelectorAll<HTMLElement>(selector)) {
+    const key = drag.kind === "session" ? el.dataset.id : el.dataset.cwd;
+    if (key !== undefined && scope.has(key)) found.set(key, el);
+  }
+  return found;
+}
+
+// An element's top inside the list's content, from layout alone: offsetTop leaves out
+// the slides' transforms, so a row in mid-slide never sends the gap back and forth.
+// The list is positioned, so the chain ends there.
+function layoutTop(el: HTMLElement, list: HTMLElement): number {
+  let top = 0;
+  for (let at: Element | null = el; at instanceof HTMLElement && at !== list; at = at.offsetParent) {
+    top += at.offsetTop;
+  }
+  return top;
+}
 
 type Section = "running" | "stopped";
 
@@ -164,10 +202,11 @@ interface ContactListProps {
   // Opens the note dialog for this contact (epic session-notes).
   onEditNote: (id: string) => void;
   // One session drag, as an intent: `dragId` before or after `targetId`, both in one
-  // project. Main applies it inside the project (moveInProject).
-  onMove: (dragId: string, targetId: string, placeBefore: boolean) => void;
+  // project. Main applies it inside the project (moveInProject). Settles once the
+  // list main sends back is drawn, or the move is refused.
+  onMove: (dragId: string, targetId: string, placeBefore: boolean) => Promise<void>;
   // One project drag, as an intent: dragCwd's project before or after targetCwd's.
-  onMoveProject: (dragCwd: string, targetCwd: string, placeBefore: boolean) => void;
+  onMoveProject: (dragCwd: string, targetCwd: string, placeBefore: boolean) => Promise<void>;
   // A fresh session in a project's folder, from a header's "+" or a menu, with no
   // dialog. Resolves to it once it is listed and shown, or null when it can't start.
   onNewSession: (cwd: string, backend: BackendName) => Promise<Instance | null>;
@@ -216,11 +255,23 @@ export function ContactList({
     action: "remove";
     instanceId: string;
   } | null>(null);
-  // What is being dragged, and where it would land: a session row (by id) or a
-  // project (by folder), and on which side. `drop` drives the insertion line, so the
-  // builder can see the result before letting go.
+  // What is being dragged and where its gap is, so the builder sees the result before
+  // letting go. Mirrored in a ref for the drag's events, which can come faster than
+  // React draws.
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [drop, setDrop] = useState<{ key: string; before: boolean } | null>(null);
+  const dragNow = useRef<Drag | null>(null);
+  const setDragNow = (next: Drag | null) => {
+    dragNow.current = next;
+    setDrag(next);
+  };
+  // A drop's order, drawn until main's answer is, so no frame shows the old order.
+  const [settling, setSettling] = useState<Drag | null>(null);
+  // Set by a drop on the list; a drag that ends without one (Esc, or let go outside
+  // the list) slides everything back.
+  const dropped = useRef(false);
+  // Where the drag's targets were on screen before a change moved them, for the slide.
+  const slideFrom = useRef<{ drag: Drag; tops: Map<string, number> } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   // The bubble beside the row or header under the pointer, in viewport coordinates:
   // a row's full name, when the sidebar cuts it short; for a header, the project by
   // its folder, whose name and lines are read as it is drawn, so a fold under the
@@ -271,9 +322,43 @@ export function ContactList({
     []
   );
 
+  // Each target the last change moved slides from where it was to where it is
+  // (FLIP): set back by the difference, then let go with a transition.
+  useLayoutEffect(() => {
+    const from = slideFrom.current;
+    const list = listRef.current;
+    if (!from || !list) return;
+    slideFrom.current = null;
+    for (const [key, el] of dragTargets(list, from.drag)) {
+      const top = from.tops.get(key);
+      if (top === undefined) continue;
+      const dy = top - el.getBoundingClientRect().top;
+      if (dy === 0) continue;
+      el.style.transition = "none";
+      el.style.transform = `translateY(${dy}px)`;
+      // Lays the start out, so the transition runs from it.
+      void el.offsetHeight;
+      el.style.transition = `transform ${SLIDE_MS}ms ease`;
+      el.style.transform = "";
+    }
+  });
+
+  // Before a change that moves the drag's targets: where they are on screen now,
+  // mid-slide included, so a slide picks up where the last one is.
+  const markSlide = (d: Drag) => {
+    const list = listRef.current;
+    if (!list) return;
+    const tops = new Map<string, number>();
+    for (const [key, el] of dragTargets(list, d)) tops.set(key, el.getBoundingClientRect().top);
+    slideFrom.current = { drag: d, tops };
+  };
+
   const endDrag = () => {
-    setDrag(null);
-    setDrop(null);
+    const d = dragNow.current;
+    if (!d) return;
+    // No drop on the list: everything slides back to the order before the drag.
+    if (!dropped.current) markSlide(d);
+    setDragNow(null);
   };
 
   if (folded) {
@@ -295,10 +380,6 @@ export function ContactList({
     );
   }
 
-  const storedIds = instances.map((i) => i.id);
-  // Each contact's project: its folder, or its repository's main folder for a worktree.
-  const cwdById = new Map(instances.map((i) => [i.id, projectOf(i)]));
-  const cwdOf = (id: string) => cwdById.get(id);
   const sectionCwds = (section: Section) =>
     (section === "running" ? grouped.running : grouped.stopped).map((g) => g.cwd);
   // Every project, top to bottom: each has a header (PRD v1.7).
@@ -362,8 +443,6 @@ export function ContactList({
   const duplicateInstance = duplicateId
     ? instances.find((i) => i.id === duplicateId)
     : null;
-  const draggedSession =
-    drag?.kind === "session" ? instances.find((i) => i.id === drag.id) : undefined;
   const noted = new Set(instances.filter((i) => i.note).map((i) => i.id));
 
   // The "N notes" line: the next noted session after the shown one, in list order,
@@ -377,28 +456,70 @@ export function ContactList({
     onOpenSession(id, "notes");
   };
 
-  const startDrag = (e: React.DragEvent, next: Drag, payload: string) => {
-    // A row's drag would bubble to its project's wrapper, which starts nothing.
+  // The drawn order: a drag's, or a drop's until main's answer is drawn.
+  const preview = drag ?? settling;
+
+  const startDrag = (e: React.DragEvent, next: Drag) => {
+    // A row's drag would bubble to its project's block.
     e.stopPropagation();
     setNameTip(null);
-    setDrag(next);
+    dropped.current = false;
+    setDragNow(next);
     e.dataTransfer.effectAllowed = "move";
-    // Some data is required or Firefox-style browsers cancel the drag; harmless in
-    // Electron and it makes the payload self-describing.
-    e.dataTransfer.setData("text/plain", payload);
+    // Some data is required or the drag is cancelled.
+    e.dataTransfer.setData(DRAG_TYPE, next.key);
+    // The gap only once the browser has the drag's picture, or the picture is the gap.
+    setTimeout(() => {
+      const d = dragNow.current;
+      if (d && d.key === next.key && !d.slot) setDragNow({ ...d, slot: true });
+    }, 0);
   };
 
-  // Over a place the drag can land: the line goes on the side the pointer is on.
-  // Without preventDefault the drop event never fires at all.
-  const overDrop = (e: React.DragEvent<HTMLElement>, key: string, before: boolean) => {
+  // Anywhere over the list takes the drop, so letting go keeps the gap where it is;
+  // without preventDefault the drop never fires. The gap moves past the target under
+  // the pointer once the pointer is beyond its middle (slotMove), by layout position.
+  const overList = (e: React.DragEvent<HTMLDivElement>) => {
+    const d = dragNow.current;
+    if (!d) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    setDrop((prev) => (prev?.key === key && prev.before === before ? prev : { key, before }));
+    const list = e.currentTarget;
+    const y = e.clientY - list.getBoundingClientRect().top - list.clientTop + list.scrollTop;
+    for (const [key, el] of dragTargets(list, d)) {
+      const top = layoutTop(el, list);
+      if (y < top || y >= top + el.offsetHeight) continue;
+      const order = slotMove(d.order, d.key, key, y, top + el.offsetHeight / 2);
+      if (order !== d.order) {
+        markSlide(d);
+        setDragNow({ ...d, order });
+      }
+      return;
+    }
+  };
+
+  // Letting go over the list: the gap's place, sent as one intent. Main applies it
+  // to the order it has stored (moveInstance, moveProject).
+  const dropOnList = (e: React.DragEvent<HTMLDivElement>) => {
+    const d = dragNow.current;
+    if (!d) return;
+    e.preventDefault();
+    dropped.current = true;
+    setDragNow(null);
+    const intent = dropIntent(d.start, d.order, d.key);
+    if (!intent) return;
+    const settle = { ...d, slot: false };
+    setSettling(settle);
+    const sent =
+      d.kind === "session"
+        ? onMove(d.key, intent.targetKey, intent.placeBefore)
+        : onMoveProject(d.key, intent.targetKey, intent.placeBefore);
+    void sent.finally(() => setSettling((now) => (now === settle ? null : now)));
   };
 
   // One session's row, under its project's header: indented, named by the session
-  // itself (memberRowName). Drags inside its project.
-  const renderRow = (inst: Instance) => {
+  // itself (memberRowName). Drags among its project's rows in its own state: a running
+  // row let go among stopped ones would go back up at once.
+  const renderRow = (inst: Instance, g: ProjectGroup<Instance>) => {
     const label = memberRowName(inst);
     // In a git worktree: its folder, small and grey after the name (PRD v1.3, B1).
     // Inside the name's own line, so the ellipsis eats the tag before the name.
@@ -453,33 +574,10 @@ export function ContactList({
         }}
         onMouseLeave={() => setNameTip(null)}
         draggable
-        data-dragging={drag?.kind === "session" && drag.id === inst.id ? "true" : undefined}
-        data-drop={
-          drag?.kind === "session" && drop?.key === inst.id
-            ? drop.before
-              ? "before"
-              : "after"
-            : undefined
-        }
-        onDragStart={(e) => startDrag(e, { kind: "session", id: inst.id }, inst.id)}
-        onDragOver={(e) => {
-          // Only among rows of its own project and its own state: a running row
-          // dropped among stopped ones would go back up at once. Main refuses a
-          // drop in another project anyway. A project drag goes on to the wrapper.
-          if (!draggedSession || draggedSession.id === inst.id) return;
-          if (projectOf(inst) !== projectOf(draggedSession)) return;
-          if (inst.status !== draggedSession.status) return;
-          e.stopPropagation();
-          overDrop(e, inst.id, dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect()));
-        }}
-        onDrop={(e) => {
-          if (drag?.kind !== "session") return;
-          e.preventDefault();
-          e.stopPropagation();
-          // Only the intent goes across. The main process applies it to the
-          // order it actually has stored — see moveInstance.
-          if (drop) onMove(drag.id, drop.key, drop.before);
-          endDrag();
+        data-slot={drag?.slot && drag.key === inst.id ? "true" : undefined}
+        onDragStart={(e) => {
+          const scope = g.shown.filter((s) => s.status === inst.status).map((s) => s.id);
+          startDrag(e, { kind: "session", cwd: g.cwd, key: inst.id, start: scope, order: scope, slot: false });
         }}
         onDragEnd={endDrag}
       >
@@ -533,37 +631,6 @@ export function ContactList({
     );
   };
 
-  // A project's drop target, its whole block: a project lands before or after
-  // another of its own section, and the line runs along the block's top or bottom
-  // edge. A drop that leaves the section's order as it was shows no line and sends
-  // nothing (projectDropChanges).
-  const projectDropProps = (g: ProjectGroup<Instance>, section: Section) => ({
-    "data-cwd": g.cwd,
-    "data-dragging":
-      drag?.kind === "project" && drag.cwd === g.cwd ? ("true" as const) : undefined,
-    "data-drop":
-      drag?.kind === "project" && drop?.key === g.cwd
-        ? drop.before
-          ? ("before" as const)
-          : ("after" as const)
-        : undefined,
-    onDragOver: (e: React.DragEvent<HTMLElement>) => {
-      if (drag?.kind !== "project" || drag.section !== section || drag.cwd === g.cwd) return;
-      const before = dropsBefore(e.clientY, e.currentTarget.getBoundingClientRect());
-      if (!projectDropChanges(storedIds, cwdOf, sectionCwds(section), drag.cwd, g.cwd, before)) {
-        setDrop(null);
-        return;
-      }
-      overDrop(e, g.cwd, before);
-    },
-    onDrop: (e: React.DragEvent<HTMLElement>) => {
-      if (drag?.kind !== "project") return;
-      e.preventDefault();
-      if (drop) onMoveProject(drag.cwd, drop.key, drop.before);
-      endDrag();
-    },
-  });
-
   // One project: a header the builder folds with a click, then its rows, also for a
   // project with one session (PRD v1.7). Unfolded, "N stopped" or "hide stopped"
   // follows the rows when the project runs and has stopped sessions. Folded, the
@@ -607,7 +674,13 @@ export function ContactList({
       "--project-stripe": look.stripe,
     } as React.CSSProperties);
     return (
-      <div key={g.cwd} className="project-group" style={lookStyle} {...projectDropProps(g, section)}>
+      <div
+        key={g.cwd}
+        className="project-group"
+        style={lookStyle}
+        data-cwd={g.cwd}
+        data-slot={drag?.slot && drag.key === g.cwd ? "true" : undefined}
+      >
         <div
           className={`group-head${section === "running" ? "" : " dead"}${g.holdsSelected ? " has-selected" : ""}`}
           role="button"
@@ -632,7 +705,10 @@ export function ContactList({
             openMenu({ kind: "project", x: e.clientX, y: e.clientY, cwd: g.cwd }, true);
           }}
           draggable
-          onDragStart={(e) => startDrag(e, { kind: "project", cwd: g.cwd, section }, g.cwd)}
+          onDragStart={(e) => {
+            const scope = sectionCwds(section);
+            startDrag(e, { kind: "project", section, key: g.cwd, start: scope, order: scope, slot: false });
+          }}
           onDragEnd={endDrag}
         >
           <span className="group-chevron" aria-hidden="true">
@@ -673,7 +749,11 @@ export function ContactList({
         </div>
         {!g.folded && (
           <div className="group-body">
-            {g.shown.map((inst) => renderRow(inst))}
+            {inPreviewOrder(
+              g.shown,
+              (s) => s.id,
+              preview?.kind === "session" && preview.cwd === g.cwd ? preview.order : null
+            ).map((inst) => renderRow(inst, g))}
             {/* Both are false on a folded header (projectGroups). */}
             {g.hiddenStopped > 0 &&
               stoppedLine(
@@ -689,6 +769,14 @@ export function ContactList({
   };
 
   const stoppedUnread = grouped.stopped.reduce((n, g) => n + g.unread, 0);
+
+  // A section's projects as drawn: in a project drag's order inside its own section.
+  const projectsAsDrawn = (section: Section) =>
+    inPreviewOrder(
+      section === "running" ? grouped.running : grouped.stopped,
+      (g) => g.cwd,
+      preview?.kind === "project" && preview.section === section ? preview.order : null
+    );
 
   // The bubble as drawn: a header's from its project as it is now.
   const tipProject = nameTip?.project !== undefined ? groupAt(nameTip.project) : undefined;
@@ -747,11 +835,6 @@ export function ContactList({
     <aside
       className="sidebar"
       style={{ width }}
-      // Over a place the drag can't land (another section, another project, a
-      // header or a gap), the line goes: no place took this dragover (overDrop).
-      onDragOver={(e) => {
-        if (drag && !e.defaultPrevented) setDrop(null);
-      }}
     >
       {/* The right edge, to drag. Under the fold tab, which stays clickable on it. */}
       <div className="sidebar-resizer" onMouseDown={onResizeStart} aria-hidden="true" />
@@ -776,12 +859,18 @@ export function ContactList({
         </button>
       )}
       {/* A scrolled row leaves its bubble behind, so scrolling drops it. */}
-      <div className="contact-list" onScroll={() => setNameTip(null)}>
+      <div
+        ref={listRef}
+        className="contact-list"
+        onScroll={() => setNameTip(null)}
+        onDragOver={overList}
+        onDrop={dropOnList}
+      >
         {instances.length === 0 ? (
           <div className="sidebar-placeholder">No instances</div>
         ) : (
           <>
-            {grouped.running.map((g) => renderProject(g, "running"))}
+            {projectsAsDrawn("running").map((g) => renderProject(g, "running"))}
             {/* Projects with nothing running, folded by default. One whose session
                 starts goes back up to its place among the running ones. */}
             {grouped.stopped.length > 0 && (
@@ -806,7 +895,7 @@ export function ContactList({
               </div>
             )}
             {grouped.stoppedProjectsOpen &&
-              grouped.stopped.map((g) => renderProject(g, "stopped"))}
+              projectsAsDrawn("stopped").map((g) => renderProject(g, "stopped"))}
           </>
         )}
       </div>

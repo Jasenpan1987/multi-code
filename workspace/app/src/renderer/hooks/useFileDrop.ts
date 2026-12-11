@@ -7,8 +7,8 @@ import type { Instance } from "../../shared/types";
 // overlay shows, and hands a drop on the selected project's contact to `onDrop`.
 //
 // Only a drag that carries files is touched. A text or link drag, and the contact
-// list's reordering (text/plain only), get no overlay and no preventDefault, so they
-// behave as before. While dragging, the page sees only that files are coming
+// list's reordering (its own data type only), get no overlay and no preventDefault, so
+// they behave as before. While dragging, the page sees only that files are coming
 // (`types` has "Files", `files` is empty); the File objects arrive with the drop.
 //
 // A drag that starts inside the window is never ours either, even with "Files" in
