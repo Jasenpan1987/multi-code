@@ -6,7 +6,6 @@
 import {
   moveProjectInOrder,
   projectName,
-  projectOf,
   type FoldState,
   type GroupInput,
   type ProjectGroup,
@@ -47,19 +46,6 @@ export function memberRowName(session: {
   if (!namedAfterFolder(session)) return { text: session.name, placeholder: false };
   const first = firstLine(session.firstMessage ?? "");
   return { text: first || NEW_SESSION, placeholder: true };
-}
-
-/**
- * The small line under a one-session project's row: the project's name (the main
- * folder's, for a session in a worktree), or null when it is the session's name already.
- */
-export function soloProjectLine(session: {
-  name: string;
-  cwd: string;
-  projectCwd?: string;
-}): string | null {
-  const project = projectName(projectOf(session));
-  return project === session.name ? null : project;
 }
 
 /**
@@ -166,19 +152,18 @@ export interface NewSessionChoice {
 
 /**
  * "New Claude Code session" and "New OpenCode session", from a header's "+" and its
- * menu, or "… in <project>" from a one-session row's menu. A tool that can't start
- * (still being checked, not installed, too old) is offered disabled, with the reason.
+ * menu. A tool that can't start (still being checked, not installed, too old) is
+ * offered disabled, with the reason.
  */
 export function newSessionChoices(
-  availability: Readonly<Record<BackendName, BackendAvailability | null>>,
-  project?: string
+  availability: Readonly<Record<BackendName, BackendAvailability | null>>
 ): NewSessionChoice[] {
   return (["claude", "opencode"] as const).map((backend) => {
     const tool = backendLabel(backend);
     const reason = unavailableReason(tool, availability[backend]);
     return {
       backend,
-      label: `New ${tool} session${project ? ` in ${project}` : ""}`,
+      label: `New ${tool} session`,
       disabled: reason !== null,
       ...(reason !== null ? { detail: reason } : {}),
     };
@@ -224,11 +209,7 @@ export function toggleStoppedProjects(fold: FoldState): FoldState {
   return { ...fold, stoppedProjectsOpen: !fold.stoppedProjectsOpen };
 }
 
-/**
- * A header's "Fold all other projects": every other project with a header folded,
- * this one unfolded. One-session projects have no header and stay off the list, so
- * one that gains a second session isn't folded by surprise.
- */
+/** A header's "Fold all other projects": every other project folded, this one unfolded. */
 export function foldAllOthers(
   fold: FoldState,
   headerCwds: readonly string[],

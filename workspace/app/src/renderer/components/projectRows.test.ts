@@ -21,7 +21,6 @@ import {
   setStoppedShown,
   showStoppedLabel,
   showStoppedTitle,
-  soloProjectLine,
   stoppedProjectsTitle,
   toggleProjectFold,
   toggleStoppedProjects,
@@ -83,19 +82,6 @@ describe("memberRowName", () => {
     expect(
       memberRowName({ cwd: SHOP, alias: "perf", name: "perf", firstMessage: "Profile it" })
     ).toEqual({ text: "perf", placeholder: false });
-  });
-});
-
-describe("soloProjectLine", () => {
-  it("names the project under a session named otherwise", () => {
-    expect(soloProjectLine({ cwd: "/work/billing-api", name: "invoice export" })).toBe(
-      "billing-api"
-    );
-  });
-
-  it("is absent when the session's name is the project's", () => {
-    expect(soloProjectLine({ cwd: "/work/billing-api", name: "billing-api" })).toBeNull();
-    expect(soloProjectLine({ cwd: "/work/billing-api/", name: "billing-api" })).toBeNull();
   });
 });
 
@@ -228,14 +214,6 @@ describe("newSessionChoices", () => {
     ]);
   });
 
-  it("names the project for a one-session row's menu", () => {
-    expect(
-      newSessionChoices({ claude: { ok: true }, opencode: { ok: true } }, "billing-api").map(
-        (c) => c.label
-      )
-    ).toEqual(["New Claude Code session in billing-api", "New OpenCode session in billing-api"]);
-  });
-
   it("disables a tool that can't start, with the reason, and one not checked yet", () => {
     const [claude, opencode] = newSessionChoices({
       claude: null,
@@ -311,7 +289,7 @@ describe("projectNameSplitter", () => {
   });
 });
 
-describe("worktreeTag and soloProjectLine in a worktree", () => {
+describe("worktreeTag", () => {
   const wt = {
     name: "auth fix",
     cwd: "/w/shop/.claude/worktrees/auth",
@@ -328,9 +306,5 @@ describe("worktreeTag and soloProjectLine in a worktree", () => {
   it("is null outside a worktree, and empty (the mark alone) when the row reads that folder's name", () => {
     expect(worktreeTag({ cwd: "/w/shop" }, "shop")).toBeNull();
     expect(worktreeTag(wt, "auth")).toBe("");
-  });
-
-  it("gives a one-session row its main project's name", () => {
-    expect(soloProjectLine(wt)).toBe("shop");
   });
 });

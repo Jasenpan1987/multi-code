@@ -176,12 +176,12 @@ describe("projectGroups — the builder's shape", () => {
     ]);
   });
 
-  it("gives a one-session project no header, and shows its row", () => {
+  // PRD v1.7: a project with one session is a project like any other, header and all.
+  it("draws a one-session project as any other, its row under its header", () => {
     const list = group(STORED, fold({ stoppedProjectsOpen: true }));
-    const alone = [...list.running, ...list.stopped].filter((g) => !g.hasHeader);
+    const alone = [...list.running, ...list.stopped].filter((g) => g.sessions.length === 1);
     expect(alone).toHaveLength(15);
     for (const g of alone) {
-      expect(g.sessions).toHaveLength(1);
       expect(g.shown).toEqual(g.sessions);
       expect(g.folded).toBe(false);
       expect(g.hiddenStopped).toBe(0);
@@ -370,17 +370,17 @@ describe("projectGroups — folding", () => {
     expect(list.visibleRows).toContain("s21");
   });
 
-  it("ignores a fold on a one-session project", () => {
+  it("folds a one-session project as any other", () => {
     const list = group(
       STORED,
       fold({ folded: ["/x/code/onboarding"], stoppedShown: ["/x/code/onboarding"] })
     );
     expect(project(list.running, "onboarding")).toMatchObject({
-      hasHeader: false,
-      folded: false,
+      folded: true,
+      shown: [],
       stoppedOpen: false,
     });
-    expect(list.visibleRows).toContain("s25");
+    expect(list.visibleRows).not.toContain("s25");
   });
 
   it("keeps listOrder the same whatever is folded", () => {
@@ -389,7 +389,7 @@ describe("projectGroups — folding", () => {
       stoppedShown: ["/x/code/shop"],
     });
     expect(group(STORED, everything).listOrder).toEqual(LIST_ORDER);
-    expect(group(STORED, everything).visibleRows).toEqual(["s25", "s20", "s30"]);
+    expect(group(STORED, everything).visibleRows).toEqual([]);
   });
 
   it("gives the drawn rows top to bottom in visibleRows", () => {
@@ -531,6 +531,12 @@ describe("revealSession", () => {
     expect(EMPTY_FOLD.stoppedProjectsOpen).toBe(false);
   });
 
+  it("unfolds a folded one-session project", () => {
+    const next = revealSession(fold({ folded: ["/x/code/onboarding"] }), STORED, "s25");
+    expect(next.folded).toEqual([]);
+    expect(group(STORED, next, "s25").visibleRows).toContain("s25");
+  });
+
   it("opens both for a folded project in the closed Stopped projects", () => {
     const next = revealSession(fold({ folded: ["/x/code/auth-service"] }), STORED, "s15");
     expect(next).toEqual(fold({ stoppedProjectsOpen: true }));
@@ -557,8 +563,6 @@ describe("revealSession", () => {
     expect(revealSession(f, STORED, "s8")).toBe(f);
     // Behind "▸ N stopped", which projectGroups draws for the selected one.
     expect(revealSession(EMPTY_FOLD, STORED, "s3")).toBe(EMPTY_FOLD);
-    // A fold on a one-session project hides nothing.
-    expect(revealSession(f, STORED, "s25")).toBe(f);
     // Stopped projects already open.
     const open = fold({ stoppedProjectsOpen: true });
     expect(revealSession(open, STORED, "s14")).toBe(open);
@@ -964,9 +968,9 @@ describe("sessions in a git worktree", () => {
   it("make a project of their own main folder when nothing runs in the main folder", () => {
     const only = [items[1], items[2]];
     const list = projectGroups(only, new Map(), EMPTY_FOLD, null);
-    expect(list.running.map((g) => [g.cwd, g.name, g.hasHeader])).toEqual([
-      [`${W}/shop`, "shop", false],
-      [`${W}/blog`, "blog", false],
+    expect(list.running.map((g) => [g.cwd, g.name, g.sessions.length])).toEqual([
+      [`${W}/shop`, "shop", 1],
+      [`${W}/blog`, "blog", 1],
     ]);
   });
 

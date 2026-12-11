@@ -1,7 +1,7 @@
 # PRD: Projects
 
-**Version:** 1.6
-**Last Updated:** 2026-12-05
+**Version:** 1.7
+**Last Updated:** 2026-12-11
 **Status:** approved
 **Owner:** Jasen
 
@@ -144,7 +144,8 @@ and each project's sessions sit together.
 - [ ] A session whose folder is a linked git worktree (Claude's `--worktree`, `git worktree add`, or any other) belongs to the project of its repository's main folder, the main working tree, as if it ran there. Its row shows the worktree's folder name in small grey after the session's name (`⑂ feature-auth`). A bare repository's worktree, a submodule, or a worktree whose main folder is gone stays a project of its own. (added v1.3)
 - [ ] Each project header has its own colour, fixed by the project's folder (dragging, starting, stopping or restarting never changes it); two adjacent headers never share one; no header is the sidebar's own blue or green; its text stays readable (at least 4.5:1). Rows under a header, and its "▸ N stopped" line, carry a thin stripe of that colour on the left. A stopped project's header is a paler version. Hovering a header shows a small bubble with the project's name and folder. (added v1.6)
 - [ ] A click on a header folds or unfolds it. A folded header shows its number of sessions, the red total of their unread alerts, and a blue dot while one of them works.
-- [ ] A project with one session has no header: its row shows the session's name, and the project's name in small text under it when the two differ. Its row is indented as the rows under a header are, so every avatar and name starts on one line. (added v1.5)
+- [ ] ~~A project with one session has no header: its row shows the session's name, and the project's name in small text under it when the two differ. Its row is indented as the rows under a header are, so every avatar and name starts on one line. (added v1.5)~~ (deprecated v1.7)
+- [ ] Every project has a header, also one with a single session, in both sections. Its row sits under the header as any other (B2), and the header folds it, shows `+` and has the header's menu. (added v1.7)
 - [ ] Folding is kept across restarts.
 - [ ] An alert never unfolds a project by itself.
 - [ ] The grouped list replaces today's single list; there is no switch. ⚠️ Assumption (G-1203).
@@ -182,7 +183,7 @@ and each project's sessions sit together.
 **So that** my main projects stay on top
 
 **Acceptance Criteria:**
-- [ ] Dragging a header (or a one-session row) moves the project among projects of its group (running or Stopped projects). Dragging a session moves it inside its project only.
+- [ ] Dragging a header moves the project among projects of its group (running or Stopped projects). Dragging a session moves it inside its project only. (changed v1.7: there is no one-session row to drag as its project)
 - [ ] The order is kept across restarts.
 - [ ] A new or duplicated session goes to the top of its project; a session in a folder with no project yet makes a project at the top.
 
@@ -195,7 +196,7 @@ and each project's sessions sit together.
 **Acceptance Criteria:**
 - [ ] Hovering a header shows `+`; it opens "New Claude Code session" and "New OpenCode session". Either starts a session in that folder at once, without the dialog.
 - [ ] Right-click on a header: the same two, then "Fold all other projects", "Unfold all", and "Open in VS Code".
-- [ ] Right-click on a one-session row: today's session menu, plus "New Claude Code session in <project>" and "New OpenCode session in <project>".
+- [ ] ~~Right-click on a one-session row: today's session menu, plus "New Claude Code session in <project>" and "New OpenCode session in <project>".~~ (deprecated v1.7: every project has a header, with its `+` and its menu)
 
 ### Story B6: The keys still work
 
@@ -212,7 +213,7 @@ and each project's sessions sit together.
 
 - **Performance:** the list shows within 200 ms of opening the dialog or moving into a folder of 500 folders, and filtering keeps up with typing in such a folder. ⚠️ Assumption: targets set by Claude.
 - **Privacy and safety:** the browser reads only folder names, change times, and whether a folder is a git repo. It never reads file contents and writes nothing to disk except Multi-Code's own remembered state.
-- **Compactness:** the grouped sidebar is no taller than today's list for the same sessions when every project is unfolded and the folding rules are on. Header at most 22 px, a row under a header at most 36 px, a one-session row at most 44 px (added v1.1; measured: the builder's 12 running sessions take 598 px, today's list 684 px).
+- **Compactness:** a header at most 22 px, a row under a header at most 41 px (the full-size avatar of `docs/specs/rough-edges/prd.md` Story 1 took it from 36 px). ~~The grouped sidebar is no taller than today's list for the same sessions when every project is unfolded and the folding rules are on; a one-session row at most 44 px (added v1.1; measured: the builder's 12 running sessions take 598 px, today's list 684 px).~~ (dropped v1.7: a header for every project costs 20 px per one-session project. Measured in a dev build on fake contacts of the builder's shape, 23 projects of which 15 have one session: 819 px to 879 px with Stopped projects shut, 1543 px to 1843 px with it open. The builder accepted it.)
 
 ## Technical Constraints
 
@@ -254,6 +255,7 @@ None open. The five assumptions below were accepted by the builder on 2026-12-02
 ## Changelog
 
 - v1.0 (2026-12-02): Approved by the builder, with the assumptions of G-1201 to G-1205 accepted as written.
+- v1.7 (2026-12-11): The builder's call: every project has a header, one with a single session too, in both sections ("even with only one, I want it to have a group"). The one-session row, its project line, its drag as a project and its extra menu items go; the compactness limit is dropped, with the measured cost.
 - v1.6 (2026-12-06): The builder's call: a colour of its own for each project's header (fixed per folder), a stripe of it on its rows, and a bubble naming the project and its folder on hover.
 - v1.5 (2026-12-06): The builder's calls after looking at it: "N stopped" goes back to a line of its own under the project's rows (in the header it squeezed the name out), and one-session rows are indented like the rows under a header (flush left, they stuck out).
 - v1.4 (2026-12-05): The small avatar for every row is replaced: seeing it, the builder wants the full size for every row (`docs/specs/rough-edges/prd.md`, Story 1).

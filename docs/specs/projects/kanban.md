@@ -320,6 +320,18 @@ a `+` per project, and the keys working across projects.
   read inside a folder macOS asks permission for.
 - **Blocked by:** none
 
+### T-1414: a header for every project
+- **Type:** feature
+- **Status:** done
+- **Story:** B1, B4, B5 (v1.7)
+- **Description:** A one-session project gets a header like any other project, in both
+  sections: it folds, shows `+` and has the header's menu. The one-session row and its
+  special cases go (`hasHeader`, `soloProjectLine`, the row's project line and its
+  "New … session in <project>" items).
+- **Acceptance:** no project is drawn without a header; folding, revealing and "Fold all
+  other projects" treat a one-session project as any other.
+- **Blocked by:** none
+
 ## Legend
 
 - **Blocks:** This task must complete before the listed tasks can start
@@ -375,3 +387,5 @@ a `+` per project, and the keys working across projects.
   protected folder, the protected check ignores case, projectCwd refreshed, "⑂" alone for a
   row named after its worktree, tests isolated from the developer's git settings.
 - 2026-12-06: Released as 0.12.0 together with the rough-edges epic (GitHub Release v0.12.0, master 51825d2).
+- 2026-12-11: PRD v1.7. T-1414 done: every project has a header (measured cost: 20 px per
+  one-session project; on the builder's shape 819 to 879 px with Stopped projects shut).

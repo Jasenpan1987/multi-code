@@ -735,18 +735,15 @@ body,
 
 /* A project being dragged fades; the project it would land next to grows a line along
    its block's top or bottom edge, over its header and rows. */
-.project-group,
-.group-solo {
+.project-group {
   position: relative;
 }
 
-.project-group[data-dragging="true"],
-.group-solo[data-dragging="true"] {
+.project-group[data-dragging="true"] {
   opacity: 0.4;
 }
 
-.project-group[data-drop]::after,
-.group-solo[data-drop]::after {
+.project-group[data-drop]::after {
   content: "";
   position: absolute;
   left: 0;
@@ -757,13 +754,11 @@ body,
   pointer-events: none;
 }
 
-.project-group[data-drop="before"]::after,
-.group-solo[data-drop="before"]::after {
+.project-group[data-drop="before"]::after {
   top: -1px;
 }
 
-.project-group[data-drop="after"]::after,
-.group-solo[data-drop="after"]::after {
+.project-group[data-drop="after"]::after {
   bottom: -1px;
 }
 
@@ -793,21 +788,8 @@ body,
   padding-left: 17px;
 }
 
-.group-body .avatar,
-.group-solo .avatar {
+.group-body .avatar {
   height: 30px;
-}
-
-/* A one-session project's row: two lines of text beside the mascot, 43px. Indented
-   as the rows under a header are, so every avatar and name starts on one line (the
-   builder's call, 2026-12-06: flush left, these rows stuck out). */
-.group-solo .contact-item {
-  padding: 6px 12px 6px 20px;
-  gap: 8px;
-}
-
-.group-solo .contact-item.selected {
-  padding-left: 17px;
 }
 
 /* "Stopped projects (N)", at the bottom; its unread total shows while it is shut. */
@@ -843,13 +825,6 @@ body,
   flex-shrink: 0;
 }
 
-/* A one-session project's row: the session's name, the project's under it. */
-.row-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
 /* A row in a git worktree: the worktree's folder at the end of the name's line,
    small and grey (PRD v1.3). At the end, so the name's ellipsis cuts it first. */
 .row-worktree {
@@ -858,15 +833,6 @@ body,
   font-style: normal;
   font-weight: normal;
   opacity: 0.6;
-}
-
-.row-project {
-  font-size: 10px;
-  font-weight: normal;
-  color: #3d6a99;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* A session under a header still named after the folder: its first message, or
@@ -3090,8 +3056,7 @@ button.secretary-bar-title:hover .secretary-bar-name {
 }
 .app-container[data-backend="opencode"] .group-head.dead .group-name,
 .app-container[data-backend="opencode"] .group-count,
-.app-container[data-backend="opencode"] .group-stopped,
-.app-container[data-backend="opencode"] .row-project {
+.app-container[data-backend="opencode"] .group-stopped {
   color: #3f7a50;
 }
 .app-container[data-backend="opencode"] .group-stopped:hover {
@@ -3104,8 +3069,7 @@ button.secretary-bar-title:hover .secretary-bar-name {
 .app-container[data-backend="opencode"] .group-add:hover {
   background: #e3f5e7;
 }
-.app-container[data-backend="opencode"] .project-group[data-drop]::after,
-.app-container[data-backend="opencode"] .group-solo[data-drop]::after {
+.app-container[data-backend="opencode"] .project-group[data-drop]::after {
   background: #3a9e54;
 }
 .app-container[data-backend="opencode"] .group-stopped:hover {

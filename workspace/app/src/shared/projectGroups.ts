@@ -87,10 +87,8 @@ export interface ProjectGroup<T extends GroupInput> {
   hiddenStopped: number;
   /** The stopped rows are shown, so "hide stopped" is drawn. */
   stoppedOpen: boolean;
-  /** False for a one-session project: its row stands alone, with no header. */
-  hasHeader: boolean;
   /** The header is drawn folded: the builder's fold, also with the selected session
-   *  inside. Always false without a header. */
+   *  inside. Every project has a header, a one-session project too (PRD v1.7). */
   folded: boolean;
   /** The selected session is one of `sessions` but not drawn: a folded header marks it.
    *  Also true inside a closed "Stopped projects", whose label marks it instead
@@ -176,8 +174,7 @@ export function projectGroups<T extends GroupInput>(
     const dead = list.filter((s) => !isRunning(s));
     const sessions = [...live, ...dead];
     const inRunning = live.length > 0;
-    const hasHeader = sessions.length > 1;
-    const isFolded = hasHeader && folded.has(cwd);
+    const isFolded = folded.has(cwd);
 
     let shown: T[] = sessions;
     let hiddenStopped = 0;
@@ -204,7 +201,6 @@ export function projectGroups<T extends GroupInput>(
       shown,
       hiddenStopped,
       stoppedOpen,
-      hasHeader,
       folded: isFolded,
       holdsSelected: list === selectedProject && !shown.some((s) => s.id === selectedId),
       unread: list.reduce((n, s) => n + (unread.get(s.id) ?? 0), 0),
@@ -233,7 +229,7 @@ export function projectGroups<T extends GroupInput>(
  * stays in sight after it is left, as if the builder had opened the folds themselves.
  *
  * A stopped row behind "N stopped" needs nothing: projectGroups draws the selected
- * one. A fold on a one-session project hides nothing, so it stays.
+ * one.
  *
  * Returns `fold` itself when nothing hides the session, or it isn't in `items`, so a
  * caller can compare by identity and skip saving.
@@ -247,7 +243,7 @@ export function revealSession(
   if (!session) return fold;
   const cwd = projectOf(session);
   const project = items.filter((s) => projectOf(s) === cwd);
-  const unfold = project.length > 1 && fold.folded.includes(cwd);
+  const unfold = fold.folded.includes(cwd);
   const openSection =
     !fold.stoppedProjectsOpen && !project.some((s) => s.status === "running");
   if (!unfold && !openSection) return fold;

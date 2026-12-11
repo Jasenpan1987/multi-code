@@ -25,7 +25,6 @@ import {
   setStoppedShown,
   showStoppedLabel,
   showStoppedTitle,
-  soloProjectLine,
   stoppedProjectsTitle,
   worktreeTag,
   toggleProjectFold,
@@ -36,7 +35,6 @@ import {
 import type { FoldChange } from "../hooks/useSidebarFold";
 import type { SelectSource } from "./sessionJump";
 import {
-  projectName,
   projectOf,
   type GroupedList,
   type ProjectGroup,
@@ -119,7 +117,7 @@ function formatUnread(count: number): string {
 }
 
 // What is being dragged: one session, inside its own project, or a whole project, by
-// its header or by a one-session project's row, among the projects of its section.
+// its header, among the projects of its section.
 type Drag =
   | { kind: "session"; id: string }
   | { kind: "project"; cwd: string; section: Section };
@@ -303,10 +301,8 @@ export function ContactList({
   const cwdOf = (id: string) => cwdById.get(id);
   const sectionCwds = (section: Section) =>
     (section === "running" ? grouped.running : grouped.stopped).map((g) => g.cwd);
-  // Every project with a header, for "Fold all other projects".
-  const headerCwds = [...grouped.running, ...grouped.stopped]
-    .filter((g) => g.hasHeader)
-    .map((g) => g.cwd);
+  // Every project, top to bottom: each has a header (PRD v1.7).
+  const headerCwds = [...grouped.running, ...grouped.stopped].map((g) => g.cwd);
   const groupAt = (cwd: string) =>
     [...grouped.running, ...grouped.stopped].find((g) => g.cwd === cwd);
   // Each header's colour, top to bottom: its folder's own, or the next where it would
@@ -340,8 +336,8 @@ export function ContactList({
     void onNewSession(cwd, backend);
   };
 
-  const newSessionItems = (cwd: string, project?: string): ContextMenuItem[] =>
-    newSessionChoices(availability, project).map((choice) => ({
+  const newSessionItems = (cwd: string): ContextMenuItem[] =>
+    newSessionChoices(availability).map((choice) => ({
       label: choice.label,
       detail: choice.detail,
       disabled: choice.disabled,
@@ -400,14 +396,10 @@ export function ContactList({
     setDrop((prev) => (prev?.key === key && prev.before === before ? prev : { key, before }));
   };
 
-  // One session's row. "member": under a project header, indented and shorter,
-  // named by the session itself (memberRowName); drags inside its project. "solo": a
-  // one-session project's row, with the project's name under the session's when they
-  // differ; dragging it moves the project.
-  const renderRow = (inst: Instance, kind: "member" | "solo", section: Section) => {
-    const label =
-      kind === "member" ? memberRowName(inst) : { text: inst.name, placeholder: false };
-    const projectLine = kind === "solo" ? soloProjectLine(inst) : null;
+  // One session's row, under its project's header: indented, named by the session
+  // itself (memberRowName). Drags inside its project.
+  const renderRow = (inst: Instance) => {
+    const label = memberRowName(inst);
     // In a git worktree: its folder, small and grey after the name (PRD v1.3, B1).
     // Inside the name's own line, so the ellipsis eats the tag before the name.
     const tag = worktreeTag(inst, label.text);
@@ -418,20 +410,13 @@ export function ContactList({
       </span>
     );
     const nameClass = `contact-name${label.placeholder ? " row-default" : ""}`;
-    const nameEl =
-      // Not for a worktree: its folder isn't a project's name, and it has the tag.
-      kind === "solo" && label.text === projectName(inst.cwd) && tagText === null ? (
-        <ProjectName parts={splitName(label.text)} className={nameClass} />
-      ) : (
+    // The name's own line: the name, and right after it the footnote mark of a note.
+    const nameLine = (
+      <span className="row-name-line">
         <span className={nameClass}>
           {label.text}
           {tagEl}
         </span>
-      );
-    // The name's own line: the name, and right after it the footnote mark of a note.
-    const nameLine = (
-      <span className="row-name-line">
-        {nameEl}
         {inst.note && (
           <span
             className="contact-note"
@@ -452,11 +437,7 @@ export function ContactList({
         onClick={() => onSelect(inst.id)}
         onContextMenu={(e) => {
           e.preventDefault();
-          // A one-session project has no header, so its row offers what one would.
-          openMenu(
-            { kind: "session", x: e.clientX, y: e.clientY, instanceId: inst.id },
-            kind === "solo"
-          );
+          openMenu({ kind: "session", x: e.clientX, y: e.clientY, instanceId: inst.id }, false);
         }}
         onMouseEnter={(e) => {
           const name = e.currentTarget.querySelector<HTMLElement>(".contact-name");
@@ -480,11 +461,7 @@ export function ContactList({
               : "after"
             : undefined
         }
-        onDragStart={(e) =>
-          kind === "solo"
-            ? startDrag(e, { kind: "project", cwd: projectOf(inst), section }, projectOf(inst))
-            : startDrag(e, { kind: "session", id: inst.id }, inst.id)
-        }
+        onDragStart={(e) => startDrag(e, { kind: "session", id: inst.id }, inst.id)}
         onDragOver={(e) => {
           // Only among rows of its own project and its own state: a running row
           // dropped among stopped ones would go back up at once. Main refuses a
@@ -512,14 +489,7 @@ export function ContactList({
           working={inst.working}
           alert={unreadCounts.has(inst.id)}
         />
-        {projectLine === null ? (
-          nameLine
-        ) : (
-          <span className="row-text">
-            {nameLine}
-            <ProjectName parts={splitName(projectLine)} className="row-project" />
-          </span>
-        )}
+        {nameLine}
         {showHotkeys && hotkeyIds.includes(inst.id) && (
           <span className="contact-hotkey">{hotkeyIds.indexOf(inst.id) + 1}</span>
         )}
@@ -594,21 +564,13 @@ export function ContactList({
     },
   });
 
-  // One project. With one session it is that session's row alone; with more, a
-  // header the builder folds with a click, then its rows. Unfolded, the header's
-  // right side has "N stopped" or "hide stopped" when the project runs and has
-  // stopped sessions. Folded, it sums up what it hides: the count, the unread total,
-  // a dot while one works, and a mark when the session shown is inside. Hovering it
-  // shows "+", a new session in that folder.
+  // One project: a header the builder folds with a click, then its rows, also for a
+  // project with one session (PRD v1.7). Unfolded, "N stopped" or "hide stopped"
+  // follows the rows when the project runs and has stopped sessions. Folded, the
+  // header sums up what it hides: the count, the unread total, a dot while one works,
+  // and a mark when the session shown is inside. Hovering it shows "+", a new session
+  // in that folder.
   const renderProject = (g: ProjectGroup<Instance>, section: Section) => {
-    if (!g.hasHeader) {
-      if (g.shown.length === 0) return null;
-      return (
-        <div key={g.cwd} className="group-solo" {...projectDropProps(g, section)}>
-          {g.shown.map((inst) => renderRow(inst, "solo", section))}
-        </div>
-      );
-    }
     const hidden = hiddenUnread(g, unreadCounts);
     // The header's own buttons: a click on one leaves the header's fold alone.
     // "▸ N stopped" under the project's rows, "▾ hide stopped" once they show: a line
@@ -711,7 +673,7 @@ export function ContactList({
         </div>
         {!g.folded && (
           <div className="group-body">
-            {g.shown.map((inst) => renderRow(inst, "member", section))}
+            {g.shown.map((inst) => renderRow(inst))}
             {/* Both are false on a folded header (projectGroups). */}
             {g.hiddenStopped > 0 &&
               stoppedLine(
@@ -762,13 +724,6 @@ export function ContactList({
     }
     if (!contextInstance) return [];
     const id = menu.instanceId;
-    const project = groupAt(projectOf(contextInstance));
-    const solo = project !== undefined && !project.hasHeader;
-    const inProject = solo
-      ? newSessionItems(project.cwd, project.name).map((item, i) =>
-          i === 0 ? { ...item, separatorBefore: true } : item
-        )
-      : [];
     return [
       { label: "Rename…", onClick: () => setRenameId(id) },
       {
@@ -776,10 +731,8 @@ export function ContactList({
         onClick: () => onEditNote(id),
       },
       { label: "Duplicate…", onClick: () => setDuplicateId(id) },
-      ...inProject,
       {
         label: "Restart",
-        separatorBefore: solo,
         onClick: () => onRestart(id),
         disabled: contextInstance.status === "running",
       },
