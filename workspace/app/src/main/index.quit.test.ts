@@ -2,19 +2,32 @@
 // first, as a sheet on the Multi-Code window, brought back first when it is minimized
 // or hidden. Only with no window at all does it show as a box of its own. A second
 // quit while it asks brings the window and its sheet to the front.
+//
+// Closing the window hides it; only a quit closes it for real.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (...args: unknown[]) => void;
 
 interface FakeWindow {
   minimized: boolean;
+  visible: boolean;
+  fullScreen: boolean;
   calls: string[];
+  handlers: Map<string, Handler>;
   isDestroyed: () => boolean;
   isMinimized: () => boolean;
+  isVisible: () => boolean;
+  isFullScreen: () => boolean;
   restore: () => void;
   show: () => void;
+  hide: () => void;
   focus: () => void;
+  setFullScreen: (on: boolean) => void;
+  on: (name: string, handler: Handler) => void;
+  once: (name: string, handler: Handler) => void;
+  loadFile: () => void;
+  webContents: { on: () => void; setWindowOpenHandler: () => void };
 }
 
 const h = vi.hoisted(() => ({
@@ -31,6 +44,8 @@ const h = vi.hoisted(() => ({
   lock: true,
   lockCalls: 0,
   restoreSkipped: [] as string[],
+  // What `new BrowserWindow()` makes (fakeWindow, set once it is defined).
+  makeWindow: null as null | (() => FakeWindow),
 }));
 
 vi.mock("electron", () => ({
@@ -45,7 +60,15 @@ vi.mock("electron", () => ({
     },
     isPackaged: true,
   },
-  BrowserWindow: { getAllWindows: () => h.windows },
+  // `new BrowserWindow()` (createWindow) makes a fake window, the app's one window.
+  BrowserWindow: Object.assign(
+    function BrowserWindow() {
+      const win = h.makeWindow!();
+      h.windows.push(win);
+      return win;
+    },
+    { getAllWindows: () => h.windows }
+  ),
   dialog: {
     showMessageBox: (...args: unknown[]) => {
       // (options) or (window, options).
@@ -97,25 +120,43 @@ vi.mock("./store", () => ({
 function fakeWindow(minimized = false): FakeWindow {
   const win: FakeWindow = {
     minimized,
+    visible: true,
+    fullScreen: false,
     calls: [],
+    handlers: new Map(),
     isDestroyed: () => false,
     isMinimized: () => win.minimized,
+    isVisible: () => win.visible,
+    isFullScreen: () => win.fullScreen,
     restore: () => {
       win.minimized = false;
       win.calls.push("restore");
       h.order.push("restore");
     },
     show: () => {
+      win.visible = true;
       win.calls.push("show");
       h.order.push("show");
+    },
+    hide: () => {
+      win.visible = false;
+      win.calls.push("hide");
     },
     focus: () => {
       win.calls.push("focus");
       h.order.push("focus");
     },
+    setFullScreen: (on) => {
+      win.calls.push(`setFullScreen(${on})`);
+    },
+    on: (name, handler) => win.handlers.set(name, handler),
+    once: (name, handler) => win.handlers.set(name, handler),
+    loadFile: () => {},
+    webContents: { on: () => {}, setWindowOpenHandler: () => {} },
   };
   return win;
 }
+h.makeWindow = () => fakeWindow();
 
 // A quit request, as Cmd+Q or the Dock's Quit makes one. True when it went through.
 function requestQuit(): boolean {
@@ -123,6 +164,16 @@ function requestQuit(): boolean {
   h.handlers.get("before-quit")?.({ preventDefault: () => (prevented = true) });
   return !prevented;
 }
+
+// The red close button or Cmd+W: a "close" the window may refuse. True when it closed.
+function closeWindow(win: FakeWindow): boolean {
+  let prevented = false;
+  win.handlers.get("close")?.({ preventDefault: () => (prevented = true) });
+  return !prevented;
+}
+
+// A click on the Dock icon.
+const openFromDock = () => h.handlers.get("activate")?.({}, false);
 
 // Lets the awaited answer run on.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -271,6 +322,102 @@ describe("the quit question", () => {
     requestQuit();
     await settle();
     expect(h.boxes).toHaveLength(2);
+  });
+});
+
+describe("closing the window", () => {
+  // Read as the window closes. Set here so these run alike on any machine.
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const runOn = (value: NodeJS.Platform) => Object.defineProperty(process, "platform", { value });
+  beforeEach(() => runOn("darwin"));
+  afterEach(() => Object.defineProperty(process, "platform", platform));
+
+  // Its terminals hold what each CLI set up once as it started (OpenCode's mouse
+  // reporting): a new window would start them blank, and OpenCode's wheel stopped.
+  it("hides it, and a Dock click shows the same window again", () => {
+    openFromDock();
+    expect(h.windows).toHaveLength(1);
+    const [win] = h.windows;
+
+    expect(closeWindow(win)).toBe(false);
+    expect(win.visible).toBe(false);
+
+    openFromDock();
+    expect(h.windows).toEqual([win]);
+    expect(win.visible).toBe(true);
+  });
+
+  it("leaves full screen first, and hides once it has left", () => {
+    openFromDock();
+    const [win] = h.windows;
+    win.fullScreen = true;
+
+    expect(closeWindow(win)).toBe(false);
+    expect(win.calls).toContain("setFullScreen(false)");
+    expect(win.visible).toBe(true);
+
+    win.fullScreen = false;
+    win.handlers.get("leave-full-screen")?.();
+    expect(win.visible).toBe(false);
+  });
+
+  it("stays shown when a Dock click comes while it leaves full screen", () => {
+    openFromDock();
+    const [win] = h.windows;
+    win.fullScreen = true;
+    closeWindow(win);
+
+    openFromDock();
+    win.fullScreen = false;
+    win.handlers.get("leave-full-screen")?.();
+    expect(win.visible).toBe(true);
+  });
+
+  it("stays shown, with the quit question on it, when a quit comes while it leaves full screen", async () => {
+    openFromDock();
+    const [win] = h.windows;
+    win.fullScreen = true;
+    closeWindow(win);
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
+
+    requestQuit();
+    await settle();
+    expect(h.boxes[0].parent).toBe(win);
+
+    win.fullScreen = false;
+    win.handlers.get("leave-full-screen")?.();
+    expect(win.visible).toBe(true);
+  });
+
+  it("closes it, which quits, off macOS: there is no Dock to bring it back", () => {
+    runOn("linux");
+    openFromDock();
+    const [win] = h.windows;
+
+    expect(closeWindow(win)).toBe(true);
+    expect(win.calls).not.toContain("hide");
+  });
+
+  it("closes it for real once a quit goes through", () => {
+    openFromDock();
+    const [win] = h.windows;
+
+    expect(requestQuit()).toBe(true);
+    expect(closeWindow(win)).toBe(true);
+  });
+
+  it("still hides it after a quit the builder cancelled", async () => {
+    openFromDock();
+    const [win] = h.windows;
+    h.unfinished = [{ id: "a", name: "shop", state: "busy" }];
+
+    requestQuit();
+    await settle();
+    h.boxes[0].answer(1);
+    await settle();
+
+    expect(closeWindow(win)).toBe(false);
+    expect(win.visible).toBe(false);
   });
 });
 

@@ -89,6 +89,28 @@ function createWindow() {
     return { action: "deny" };
   });
 
+  // The red close button and Cmd+W hide the window; only a quit closes it. Its
+  // terminals are each session's screen: what the CLI set up once as it started
+  // (OpenCode's alternate screen and mouse reporting) and Claude's scrollback. A new
+  // window started them blank, and the CLI, still running, never set them up again:
+  // OpenCode's wheel stopped scrolling (2026-12-14). A Dock click shows it again;
+  // elsewhere there is no Dock to bring it back, and closing it quits.
+  win.on("close", (event) => {
+    if (quitting || process.platform !== "darwin") return;
+    event.preventDefault();
+    // Hidden in full screen, it would leave its Space black.
+    if (win.isFullScreen()) {
+      hideOutOfFullScreen = true;
+      win.once("leave-full-screen", () => {
+        if (hideOutOfFullScreen) win.hide();
+        hideOutOfFullScreen = false;
+      });
+      win.setFullScreen(false);
+    } else {
+      win.hide();
+    }
+  });
+
   win.loadFile(path.join(__dirname, "../renderer/index.html"));
 }
 
@@ -123,22 +145,34 @@ app.on("window-all-closed", () => {
   }
 });
 
+// The window is hidden rather than closed (createWindow), so a Dock click shows it.
+// One is made only when there is none yet.
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
+  const win = mainWindow();
+  if (!win) {
     createWindow();
+    return;
   }
+  hideOutOfFullScreen = false;
+  if (!win.isVisible()) win.show();
 });
 
 // Set once the user has said yes, so the app.quit() that follows the dialog goes
 // straight through instead of asking again.
 let quitConfirmed = false;
+// Set once a quit goes through, so the window then closes rather than hides.
+let quitting = false;
+// Set while a close waits for the window to leave full screen before it hides. A
+// Dock click or the quit question meanwhile wants it shown: they clear it, and it
+// stays (a sheet on a hidden window is never seen).
+let hideOutOfFullScreen = false;
 let confirmingQuit = false;
 // The window the question hangs on as a sheet while it asks; null for a box of its
 // own, or when it isn't asking.
 let askingOn: BrowserWindow | null = null;
 
-// Multi-Code's one window, if it has one now: the red close button destroys it
-// while the app and its sessions run on, and the Dock icon makes a new one.
+// Multi-Code's one window, shown or hidden: the red close button hides it, and only
+// a quit closes it. None only while the app starts.
 function mainWindow(): BrowserWindow | undefined {
   return BrowserWindow.getAllWindows().find((win) => !win.isDestroyed());
 }
@@ -146,6 +180,7 @@ function mainWindow(): BrowserWindow | undefined {
 // The window in front of everything, on whatever screen it is, back from the Dock
 // first if minimized. A sheet on it comes along.
 function bringForward(win: BrowserWindow) {
+  hideOutOfFullScreen = false;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -175,7 +210,8 @@ async function confirmQuit(
   // macOS picks, and until it is answered the window takes no clicks and the main
   // process answers no IPC. A quit from the Dock can come while the window is
   // minimized or hidden, where a sheet would never be seen, so it is brought back
-  // first. With the window closed there is nothing to hang it on: a box, in front.
+  // first. With no window yet (a quit as the app starts) there is nothing to hang it
+  // on: a box, in front.
   const win = mainWindow();
   let response: number;
   if (win) {
@@ -216,6 +252,7 @@ app.on("before-quit", (event) => {
       return;
     }
   }
+  quitting = true;
   // First, so the instances' exits below don't reach it, and so no brief
   // writer's CLI outlives the app.
   secretary.stop();
