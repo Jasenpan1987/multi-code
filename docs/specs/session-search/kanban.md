@@ -82,7 +82,7 @@ lands on the line or quotes it.
 
 ### T-1603: the index in the app and over IPC
 - **Type:** integration
-- **Status:** backlog
+- **Status:** done
 - **Story:** Story 4
 - **Description:** `process-manager.ts` owns one index: tracks every contact's current session (it already follows `/clear` and the OpenCode session a terminal shows), starts the background read after launch, drops removed contacts. IPC `search-said(query)` (preload, `ipc-handlers.ts`) refreshes what changed since the last read, then answers with the hits and the count still being read. Opening the box triggers the refresh; nothing polls.
 - **Acceptance:** A test that a contact's session change moves the index to the new session. In a dev build: a message typed in a session is found the next time the box opens.
@@ -137,3 +137,4 @@ lands on the line or quotes it.
 - 2026-12-16: Generated from PRD v1.0.
 - 2026-12-16: T-1601 done. T-1604 done (the module is `searchMatch.ts`: `sessionSearch.ts` and `SessionSearch.tsx` differ only in case). T-1605 done with ⌘F instead of ⌘K (PRD v1.1, G-1409); its dev-build check found the last-selected time lost when a start or restart rebuilt the instance, fixed with a test. No DOM test library in the project, so the box's keys and clicks were checked over CDP.
 - 2026-12-17: T-1602 done. The index is `main/session-text.ts`; each backend reads through a new `Backend.readMessagesFrom` (Claude by byte offset, OpenCode by `seq`, its last row read again). Measured over the builder's 38 sidebar sessions, read-only: the first full read 0.2 to 0.4 s, the longest main-process stall 10 ms (1 MB chunks), a second refresh 7 ms, a search under 1 ms.
+- 2026-12-17: T-1603 done: `ProcessManager.searchSaid`, IPC `search-said`; the index reads every session 5 s after the launch's restore, and each search reads what is new for up to 150 ms. Its dev-build check moves to T-1606, which has the UI to drive it.

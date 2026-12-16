@@ -104,6 +104,10 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === "string");
 }
 
+// The longest query "search-said" takes: words, and characters in a word.
+const SEARCH_WORDS_MAX = 20;
+const SEARCH_WORD_MAX = 200;
+
 export function registerIpcHandlers() {
   ipcMain.handle(
     "create-instance",
@@ -227,6 +231,16 @@ export function registerIpcHandlers() {
   });
 
   ipcMain.handle("take-startup-notes", () => processManager.takeStartupNotes());
+
+  // The search box's "Said in a session". Words as the box splits them; a list that
+  // isn't one, or is past what a person types, gets an empty answer.
+  ipcMain.handle("search-said", (_event, words: unknown) => {
+    const valid =
+      Array.isArray(words) &&
+      words.length <= SEARCH_WORDS_MAX &&
+      words.every((w) => typeof w === "string" && w.length > 0 && w.length <= SEARCH_WORD_MAX);
+    return processManager.searchSaid(valid ? (words as string[]).map((w) => w.toLowerCase()) : []);
+  });
 
   ipcMain.handle("mark-selected", (_event, id: unknown) => {
     if (typeof id !== "string") return null;

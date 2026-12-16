@@ -222,6 +222,27 @@ export interface Instance {
   lastSelectedAt?: number;
 }
 
+/** The newest message of one session every typed word is in (epic session-search). */
+export interface SaidHit {
+  instanceId: string;
+  // "you": the builder's prompt; "agent": the agent's reply.
+  who: "you" | "agent";
+  // The message, cut around the match when it is long.
+  text: string;
+  at?: number;
+  // How many other messages of the session match too.
+  more: number;
+}
+
+/** What "Said in a session" gets from main (`searchSaid`). */
+export interface SaidAnswer {
+  hits: SaidHit[];
+  // Each session's first prompt, by contact, once its record has been read.
+  firstMessages: Record<string, string>;
+  // Sessions whose record hasn't been read yet.
+  reading: number;
+}
+
 export type AlertsDegradedReason = "hooks" | "plugin" | "service";
 
 // Whether a backend's CLI can be started, and if not, why: not on PATH, or a
@@ -451,6 +472,10 @@ export interface ElectronAPI {
   // The builder selected this contact: main saves the time and resolves to it, or
   // to null for an unknown id (epic session-search).
   markSelected: (id: string) => Promise<number | null>;
+  // What was said in the sidebar's sessions: those with a message every word (lower
+  // case) is in, and each session's first prompt. Reads what is new first, briefly;
+  // `reading` counts the sessions not read yet, to ask again (epic session-search).
+  searchSaid: (words: string[]) => Promise<SaidAnswer>;
   // The ids of the contacts that had a note when this run of Multi-Code first
   // asked, for the startup bar. Every later call in the same run gets [].
   takeStartupNotes: () => Promise<string[]>;

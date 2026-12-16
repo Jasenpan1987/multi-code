@@ -4,6 +4,9 @@
 // start, then only what is new, through its backend (`readMessagesFrom`).
 
 import type { BackendName, MessagesRead, SessionMessage } from "./backends/types";
+import type { SaidAnswer, SaidHit } from "../shared/types";
+
+export type { SaidAnswer, SaidHit };
 
 /** A session the index keeps: the contact's current one. */
 export interface TrackedSession {
@@ -18,24 +21,6 @@ export type ReadMessages = (
   sessionId: string,
   from: number
 ) => Promise<MessagesRead | null>;
-
-/** The newest message of one session that every typed word is in. */
-export interface SaidHit {
-  instanceId: string;
-  who: SessionMessage["who"];
-  text: string;
-  at?: number;
-  /** How many other messages of the session match too. */
-  more: number;
-}
-
-export interface SaidAnswer {
-  hits: SaidHit[];
-  /** Each session's first prompt, by contact, once its record has been read. */
-  firstMessages: Record<string, string>;
-  /** Sessions whose record hasn't been read yet. */
-  reading: number;
-}
 
 // The longest message text an answer carries: the box shows a line of it, and the
 // quote bar a few. A reply can run to pages.

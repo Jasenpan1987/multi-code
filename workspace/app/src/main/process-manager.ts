@@ -35,6 +35,8 @@ import {
 import { OPENCODE_VIEW_KEYS } from "../shared/replyStart";
 import type { OpencodeViewCommand } from "../shared/replyStart";
 import { debugTrace } from "./debug-trace";
+import { SessionTextIndex, type TrackedSession } from "./session-text";
+import type { SaidAnswer } from "../shared/types";
 import { contactSpelling, mainWorktreeOf, safeRealPath } from "./git-worktree";
 import { RunStateTracker, type RunState } from "./run-state";
 import { INSTANCE_ENV, SPAWN_ENV } from "./backends/instance-env";
@@ -361,12 +363,25 @@ const RESOLVED_SESSION_TTL_MS = 60_000;
 // context-usage TTL (20s), which only affects a number on screen.
 const LIVE_SESSION_POLL_MS = 4000;
 
+// How long after the launch's restore the search index reads every session, in the
+// background (epic session-search): late enough not to compete with the restore.
+const SESSION_TEXT_WARM_MS = 5000;
+// How long a search waits for what is new to be read before it answers with what the
+// index has. A refresh after the first read takes a few ms (2026-12-17: 7 ms over 38
+// sessions); a first read still going on answers at once with `reading` set.
+const SAID_WAIT_MS = 150;
+
 export class ProcessManager {
   private instances = new Map<string, ManagedInstance>();
   // The builder's notes, by contact id (epic session-notes). Apart from the
   // records because start and restart replace a contact's record with a new one,
   // and a note must outlive every process the contact runs.
   private notes = new Map<string, SessionNote>();
+  // What was said in each contact's session, for the search box (epic session-search).
+  private sessionText = new SessionTextIndex((backend, sessionId, from) =>
+    getBackend(backend).readMessagesFrom(sessionId, from)
+  );
+  private sessionTextWarmed = false;
   // Whether the startup bar has had its list in this run (takeStartupNotes).
   private startupNotesTaken = false;
   // The contacts whose session runs, by id, saved as `open` in contacts.json so the
@@ -952,7 +967,61 @@ export class ProcessManager {
   async restoreOpenContacts(): Promise<InstanceInfo[]> {
     this.restoring ??= this.restoreOnce();
     await this.restoring;
+    this.warmSessionText();
     return this.listInstances();
+  }
+
+  // Once per run, a little after the restore: every contact's session read for the
+  // search box, in the background, so the first search finds them read.
+  private warmSessionText() {
+    if (this.sessionTextWarmed) return;
+    this.sessionTextWarmed = true;
+    const timer = setTimeout(() => {
+      if (this.quitting) return;
+      this.sessionText.track(this.searchedSessions());
+      void this.sessionText.refresh();
+    }, SESSION_TEXT_WARM_MS);
+    timer.unref?.();
+  }
+
+  // The session of each contact the search box searches: the one its terminal shows
+  // or its next start resumes, as for its first message (refreshFirstMessage). None
+  // for a contact with no session yet, or whose folder's latest is another's.
+  private searchedSessions(): TrackedSession[] {
+    const sessions: TrackedSession[] = [];
+    for (const instance of this.instances.values()) {
+      const sessionId = this.readableSessionId(instance);
+      if (!sessionId) continue;
+      if (
+        !instance.sessionId &&
+        !instance.ownSessionId &&
+        this.isSessionClaimedBy(sessionId, instance.id)
+      ) {
+        continue;
+      }
+      sessions.push({ instanceId: instance.id, backend: instance.backend, sessionId });
+    }
+    return sessions;
+  }
+
+  /**
+   * What was said in the contacts' sessions (session-search Story 4): the sessions
+   * with a message every word (lower case) is in, and each one's first prompt. What
+   * is new is read first, for up to `waitMs`; a read still going on after that goes
+   * on, and the answer's `reading` counts the sessions it hasn't reached, so the box
+   * asks again. Nothing is written anywhere.
+   */
+  async searchSaid(words: readonly string[], waitMs = SAID_WAIT_MS): Promise<SaidAnswer> {
+    this.sessionText.track(this.searchedSessions());
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.sessionText.refresh(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    return this.sessionText.search(words);
   }
 
   // No restore in this run: another Multi-Code uses the same userData, so the
