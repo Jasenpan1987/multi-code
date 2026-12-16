@@ -12,6 +12,7 @@ import {
   claudeTurnEntries,
   readBuilderTurn,
   readClaudeFirstMessage,
+  readClaudeMessagesFrom,
   readClaudeRecentTurns,
   typedText,
 } from "./claudeTranscript";
@@ -741,5 +742,84 @@ describe("readClaudeFirstMessage", () => {
 
   it("is null for a file that can't be read", () => {
     expect(readClaudeFirstMessage(path.join(os.tmpdir(), "multicode-no-such-dir", "x.jsonl"))).toBeNull();
+  });
+});
+
+describe("readClaudeMessagesFrom", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicode-messages-"));
+  const file = (name: string, rows: unknown[], tail = "") => {
+    const p = path.join(dir, name);
+    fs.writeFileSync(p, rows.map((r) => JSON.stringify(r) + "\n").join("") + tail);
+    return p;
+  };
+  const row = (n: number, r: Record<string, unknown>) => ({
+    ...r,
+    uuid: `u${n}`,
+    timestamp: `2026-12-16T10:00:0${n % 10}.000Z`,
+  });
+  const ROWS = [
+    row(1, typed("fix the refresh token bug")),
+    row(2, says("The cookie is SameSite=Strict, so it is never sent.")),
+    row(3, calls("t1", "Bash", { command: "grep -r SameSite src" })),
+    row(4, result("t1")),
+    row(5, typed("<local-command-stdout>ok</local-command-stdout>")),
+    row(6, typed("[Request interrupted by user]")),
+    row(7, { ...typed("Continue from where you left off."), isMeta: true }),
+    row(8, { ...says("a subagent's reply"), isSidechain: true }),
+    row(9, typed([{ type: "text", text: "also check redis" }, { type: "image", source: {} }])),
+    row(10, says("Redis is fine.")),
+  ];
+  const texts = (read: Awaited<ReturnType<typeof readClaudeMessagesFrom>>) =>
+    read?.messages.map((m) => `${m.who}: ${m.text}`);
+
+  it("reads prompts and replies only, with their time and row offset", async () => {
+    const p = file("a.jsonl", ROWS);
+    const read = await readClaudeMessagesFrom(p, 0);
+    expect(texts(read)).toEqual([
+      "you: fix the refresh token bug",
+      "agent: The cookie is SameSite=Strict, so it is never sent.",
+      "you: also check redis",
+      "agent: Redis is fine.",
+    ]);
+    expect(read?.from).toBe(0);
+    expect(read?.next).toBe(fs.statSync(p).size);
+    expect(read?.messages[0]).toMatchObject({ pos: 0, at: Date.parse("2026-12-16T10:00:01.000Z") });
+    const body = fs.readFileSync(p, "utf8");
+    expect(read?.messages[1].pos).toBe(body.indexOf('{"type":"assistant"'));
+  });
+
+  it("reads on from where it stopped, and leaves a line still being written", async () => {
+    const half = JSON.stringify(row(11, says("half written"))).slice(0, 30);
+    const p = file("b.jsonl", ROWS.slice(0, 2), half);
+    const first = await readClaudeMessagesFrom(p, 0);
+    expect(first?.messages).toHaveLength(2);
+    const next = first?.next ?? -1;
+    expect(next).toBe(fs.statSync(p).size - half.length);
+    fs.writeFileSync(p, fs.readFileSync(p, "utf8").slice(0, next) + JSON.stringify(row(11, says("now whole"))) + "\n");
+    const second = await readClaudeMessagesFrom(p, next);
+    expect(second?.from).toBe(next);
+    expect(texts(second)).toEqual(["agent: now whole"]);
+  });
+
+  it("reads a rewritten, shorter file from the start", async () => {
+    const p = file("c.jsonl", [ROWS[0]]);
+    const read = await readClaudeMessagesFrom(p, 10_000);
+    expect(read?.from).toBe(0);
+    expect(texts(read)).toEqual(["you: fix the refresh token bug"]);
+  });
+
+  it("reads across chunks, a line longer than a chunk included", async () => {
+    const long = row(12, says("x".repeat(5000) + " needle"));
+    const p = file("d.jsonl", [ROWS[0], long, ROWS[1]]);
+    const read = await readClaudeMessagesFrom(p, 0, 1024);
+    expect(read?.messages.map((m) => m.text.slice(-6))).toEqual(["en bug", "needle", " sent."]);
+    expect(read?.next).toBe(fs.statSync(p).size);
+  });
+
+  it("is null for a file that can't be read, empty when nothing is new", async () => {
+    expect(await readClaudeMessagesFrom(path.join(dir, "missing.jsonl"), 0)).toBeNull();
+    const p = file("e.jsonl", ROWS.slice(0, 1));
+    const size = fs.statSync(p).size;
+    expect(await readClaudeMessagesFrom(p, size)).toEqual({ from: size, messages: [], next: size });
   });
 });

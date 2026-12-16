@@ -23,6 +23,7 @@ import {
   readOpencodeBuilderTurn,
   readOpencodeContextUsage,
   readOpencodeFirstMessage,
+  readOpencodeMessagesFrom,
   readOpencodeRecentTurns,
 } from "./opencodeDb";
 import { getOpencodeService, registrationPath } from "./opencodeService";
@@ -394,6 +395,12 @@ export const opencodeBackend: Backend = {
 
   readFirstMessage(sessionId) {
     return readOpencodeFirstMessage(sessionId);
+  },
+
+  // One query, read at once: a session's prompts and replies are small next to its
+  // tool output, which stays in SQLite.
+  async readMessagesFrom(sessionId, from) {
+    return readOpencodeMessagesFrom(sessionId, from);
   },
 
   readContextUsage(sessionId) {

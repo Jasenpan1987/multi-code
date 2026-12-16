@@ -71,7 +71,7 @@ lands on the line or quotes it.
 
 ### T-1602: conversation text index (main process module)
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** Story 4
 - **Description:** A new `main/backends/sessionText.ts` with tests. For each tracked session (instance id, backend, session id, cwd) it keeps, in memory only, the builder's prompts and the agent's replies: who, text, time, in order. No tool calls, tool output, thinking or sidechains. Claude Code: read the transcript JSONL once, then only the bytes added since (keep the offset; a shorter file or another session id reads from the start). OpenCode: read `session_message` by `seq`, then only rows above the last seq, read-only, as `opencodeDb.ts` does. Reuse the existing row-to-entry code (`claudeTranscriptEntries`, `claudeTurnEntries`, the OpenCode equivalents) rather than a second parser. `search(query)`: every word in one message, ignore case; per instance the newest match, how many others match, and the instance's first prompt; plus how many sessions are still unread. Never write any file.
 - **Acceptance:** Vitest with JSONL fixtures and a temporary SQLite db: prompts and replies found, tool output not, an appended line found after a refresh, a `/clear` (new session id) drops the old text, a removed instance is dropped. A read-only timing run over the builder's real sidebar sessions (25 Claude transcripts, 117 MB; 9 OpenCode sessions): report the first full read time and the search time.
@@ -136,3 +136,4 @@ lands on the line or quotes it.
 
 - 2026-12-16: Generated from PRD v1.0.
 - 2026-12-16: T-1601 done. T-1604 done (the module is `searchMatch.ts`: `sessionSearch.ts` and `SessionSearch.tsx` differ only in case). T-1605 done with ⌘F instead of ⌘K (PRD v1.1, G-1409); its dev-build check found the last-selected time lost when a start or restart rebuilt the instance, fixed with a test. No DOM test library in the project, so the box's keys and clicks were checked over CDP.
+- 2026-12-17: T-1602 done. The index is `main/session-text.ts`; each backend reads through a new `Backend.readMessagesFrom` (Claude by byte offset, OpenCode by `seq`, its last row read again). Measured over the builder's 38 sidebar sessions, read-only: the first full read 0.2 to 0.4 s, the longest main-process stall 10 ms (1 MB chunks), a second refresh 7 ms, a search under 1 ms.

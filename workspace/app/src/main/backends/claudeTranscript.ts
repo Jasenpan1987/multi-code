@@ -18,7 +18,7 @@
 
 import fs from "fs";
 import type { TranscriptEntry } from "../../shared/remote-protocol";
-import type { BuilderTurn, RecentTurns } from "./types";
+import type { BuilderTurn, MessagesRead, RecentTurns, SessionMessage } from "./types";
 import { RECENT_TURNS_ENTRY_CAP, lastTurns, lineCount, noTurns, startsTurn } from "./recentTurns";
 
 // For the language rule only: a bare "B" or "[Image #1]" as the latest message
@@ -648,4 +648,134 @@ export function readClaudeFirstMessage(
   } finally {
     fs.closeSync(fd);
   }
+}
+
+// ---------------------------------------------------------------- messages
+
+// How much of a transcript the search box's reader takes at a time. Between chunks it
+// gives the main process back, so a first read of a long session (27 MB on the
+// builder's machine) never holds the terminals up for long. Measured 2026-12-17 over
+// the builder's 38 sidebar sessions (117 MB of Claude transcripts): the whole first
+// read took 0.2 to 0.4 s, the longest stall 10 ms at 1 MB chunks (71 ms at 4 MB).
+export const MESSAGES_CHUNK_BYTES = 1 << 20;
+
+const NEWLINE = 0x0a;
+
+/**
+ * Whether a JSONL line can hold a prompt the builder typed or a reply: not a tool's
+ * result, and not an assistant row with a tool call and no text. Checked on the raw
+ * line, before parsing, since those rows hold nearly all of a transcript's bytes
+ * (tool output, a written file); the CLI writes compact JSON. A line this lets
+ * through is still decided by claudeTurnEntries.
+ */
+function mayHoldMessage(line: string): boolean {
+  if (line.includes('"type":"tool_result"')) return false;
+  return !line.includes('"type":"tool_use"') || line.includes('"type":"text"');
+}
+
+/**
+ * The builder's prompts and the agent's replies in a transcript, from byte `from` on
+ * (`Backend.readMessagesFrom`). Only whole lines: one still being written is read the
+ * next time. A file shorter than `from` was rewritten, and is read from the start.
+ * Rows of a subagent (`isSidechain`) are left out. Null when the file can't be read.
+ *
+ * Each message's `pos` is its row's byte offset. A command row (`/review`) at the end
+ * of what is read, its prompt not written yet, is taken for a local command and left
+ * out; one read with its prompt is a prompt like any other.
+ */
+export async function readClaudeMessagesFrom(
+  jsonlPath: string,
+  from: number,
+  chunkBytes = MESSAGES_CHUNK_BYTES
+): Promise<MessagesRead | null> {
+  let handle: fs.promises.FileHandle;
+  try {
+    handle = await fs.promises.open(jsonlPath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const { size } = await handle.stat();
+    const start = size < from ? 0 : from;
+    const messages: SessionMessage[] = [];
+    let at = start;
+    while (at < size) {
+      const length = Math.min(chunkBytes, size - at);
+      let buffer: Buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, at);
+      buffer = buffer.subarray(0, bytesRead);
+      let end = buffer.lastIndexOf(NEWLINE);
+      if (end === -1) {
+        // One line longer than a chunk: read on until it ends, or stop at the end of
+        // the file without it.
+        if (at + bytesRead >= size || bytesRead === 0) break;
+        const line = await readLine(handle, at, size);
+        if (line === null) break;
+        buffer = line;
+        end = line.length - 1;
+      }
+      // Row offsets by uuid, so each entry gets its row's place.
+      const offsets = new Map<string, number>();
+      const rows: unknown[] = [];
+      let lineStart = 0;
+      while (lineStart <= end) {
+        const lineEnd = buffer.indexOf(NEWLINE, lineStart);
+        const text = buffer.toString("utf8", lineStart, lineEnd);
+        const pos = at + lineStart;
+        lineStart = lineEnd + 1;
+        if (!text.trim() || !mayHoldMessage(text)) continue;
+        let row: Record<string, unknown>;
+        try {
+          row = JSON.parse(text);
+        } catch {
+          continue;
+        }
+        if (row.isSidechain === true) continue;
+        if (typeof row.uuid === "string") offsets.set(row.uuid, pos);
+        rows.push(row);
+      }
+      for (const entry of claudeTurnEntries(rows)) {
+        if (entry.local || (entry.kind !== "user" && entry.kind !== "assistant")) continue;
+        const uuid = entry.id?.split(":")[0];
+        messages.push({
+          who: entry.kind === "user" ? "you" : "agent",
+          text: entry.text,
+          at: entry.at,
+          pos: (uuid ? offsets.get(uuid) : undefined) ?? at,
+        });
+      }
+      at += end + 1;
+      // The main process's turn: terminals, IPC, the phone.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return { from: start, messages, next: at };
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
+// The line starting at `at`, up to and with its newline, read on in chunks; null when
+// the file ends before it does.
+async function readLine(
+  handle: fs.promises.FileHandle,
+  at: number,
+  size: number
+): Promise<Buffer | null> {
+  const parts: Buffer[] = [];
+  for (let pos = at; pos < size; ) {
+    const length = Math.min(MESSAGES_CHUNK_BYTES, size - pos);
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, pos);
+    if (bytesRead === 0) break;
+    const newline = buffer.subarray(0, bytesRead).indexOf(NEWLINE);
+    if (newline !== -1) {
+      parts.push(buffer.subarray(0, newline + 1));
+      return Buffer.concat(parts);
+    }
+    parts.push(buffer.subarray(0, bytesRead));
+    pos += bytesRead;
+  }
+  return null;
 }

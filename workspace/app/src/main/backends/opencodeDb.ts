@@ -14,7 +14,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import Database from "better-sqlite3";
-import type { BuilderTurn, RecentTurns } from "./types";
+import type { BuilderTurn, MessagesRead, RecentTurns, SessionMessage } from "./types";
 import type { TranscriptEntry } from "../../shared/remote-protocol";
 import type { ContextUsage } from "../../shared/types";
 import { resolvePath } from "./resolvePath";
@@ -338,6 +338,56 @@ export function readOpencodeFirstMessage(sessionId: string, dbPath?: string): st
       if (text !== null) return text;
     }
     return "";
+  });
+}
+
+// ---------------------------------------------------------------- messages
+
+// The builder's prompts and the agent's replies from row `seq` on: a user row's
+// text, and an assistant row's text parts joined. Only those parts leave SQLite, never
+// a tool's output; json_each reads the row's content inside the query.
+const MESSAGES_FROM_SQL =
+  "SELECT m.seq AS seq, m.type AS type, m.time_created AS created, " +
+  "CASE m.type WHEN 'user' THEN json_extract(m.data, '$.text') " +
+  "ELSE (SELECT group_concat(json_extract(c.value, '$.text'), char(10)) " +
+  "FROM json_each(m.data, '$.content') c WHERE json_extract(c.value, '$.type') = 'text' " +
+  "AND json_type(c.value, '$.text') = 'text') END AS text " +
+  "FROM session_message m WHERE m.session_id = ? AND m.seq >= ? " +
+  "AND m.type IN ('user', 'assistant') AND json_valid(m.data) ORDER BY m.seq";
+
+/**
+ * The builder's prompts and the agent's replies from row `seq` `from` on
+ * (`Backend.readMessagesFrom`). The last row read is read again next time (`next` is
+ * its seq): a reply still being written grows in place, under the same seq. Rows of
+ * other kinds (injected reminders, shells, switches) are left out, as is a subagent's
+ * conversation, which is a session of its own. Null when the database can't be read.
+ */
+export function readOpencodeMessagesFrom(
+  sessionId: string,
+  from: number,
+  dbPath?: string
+): MessagesRead | null {
+  return withDb(dbPath, null, (db) => {
+    const messages: SessionMessage[] = [];
+    let next = from;
+    const rows = db.prepare(MESSAGES_FROM_SQL).iterate(sessionId, from) as Iterable<{
+      seq: number;
+      type: string;
+      created: unknown;
+      text: unknown;
+    }>;
+    for (const row of rows) {
+      next = Math.max(next, row.seq);
+      const text = typedText(row.text);
+      if (text === null) continue;
+      messages.push({
+        who: row.type === "user" ? "you" : "agent",
+        text,
+        at: finite(row.created),
+        pos: row.seq,
+      });
+    }
+    return { from, messages, next };
   });
 }
 

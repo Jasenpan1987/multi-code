@@ -9,7 +9,12 @@ import type {
   SpawnOptions,
 } from "./types";
 import { ClaudeHookAttention, ClaudeWorkingWatch } from "./claudeHooks";
-import { readBuilderTurn, readClaudeFirstMessage, readClaudeRecentTurns } from "./claudeTranscript";
+import {
+  readBuilderTurn,
+  readClaudeFirstMessage,
+  readClaudeMessagesFrom,
+  readClaudeRecentTurns,
+} from "./claudeTranscript";
 import { noTurns } from "./recentTurns";
 import type { ContextUsage } from "../../shared/types";
 import { missingFolderReason, resolvePath } from "./resolvePath";
@@ -526,6 +531,13 @@ export const claudeBackend: Backend = {
   readFirstMessage(sessionId) {
     const jsonlPath = findJsonlBySessionId(sessionId);
     return jsonlPath ? readClaudeFirstMessage(jsonlPath) : "";
+  },
+
+  // No transcript is a session before its first prompt, or one Claude Code has
+  // cleaned up (it keeps about 30 days): nothing to search either way.
+  async readMessagesFrom(sessionId, from) {
+    const jsonlPath = findJsonlBySessionId(sessionId);
+    return jsonlPath ? readClaudeMessagesFrom(jsonlPath, from) : { from, messages: [], next: from };
   },
 
   readContextUsage(sessionId): ContextUsage | "compacted" | null {

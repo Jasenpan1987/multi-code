@@ -30,6 +30,7 @@ import {
   readOpencodeContextUsage,
   readOpencodeContextWindow,
   readOpencodeFirstMessage,
+  readOpencodeMessagesFrom,
   readOpencodeRecentTurns,
   stripJsonc,
   summarizeOpencodeTool,
@@ -1451,5 +1452,41 @@ describe.runIf(process.env.OPENCODE_DB_SMOKE === "1")("smoke: the builder's real
       ].join("\n")
     );
     expect(roots.length).toBeGreaterThan(0);
+  });
+});
+
+describe("readOpencodeMessagesFrom", () => {
+  let file: string;
+  beforeAll(() => {
+    file = buildDb(path.join(dir, "messages.db"), [NATIVE]);
+  });
+
+  it("reads the builder's prompts and the agent's text, never tools, reasoning or injected rows", () => {
+    const read = readOpencodeMessagesFrom("ses_native", 0, file);
+    expect(read?.messages.map((m) => `${m.who}: ${m.text}`)).toEqual([
+      "you: fix the build",
+      "agent: Looking.",
+      "you: now run the tests",
+      "agent: Running them.",
+    ]);
+    // Row seqs (index * 3 + 1): "Running them." is the row at index 9; the injected
+    // row after it isn't read, so the next read starts at that reply again.
+    expect(read?.messages.map((m) => m.pos)).toEqual([4, 10, 22, 28]);
+    expect(read).toMatchObject({ from: 0, next: 28 });
+    expect(read?.messages[0].at).toBe(10_000 - 1);
+  });
+
+  it("reads again from the last row, which may still be growing", () => {
+    const read = readOpencodeMessagesFrom("ses_native", 28, file);
+    expect(read).toEqual({
+      from: 28,
+      next: 28,
+      messages: [{ who: "agent", text: "Running them.", at: 10_000 - 9, pos: 28 }],
+    });
+  });
+
+  it("is empty for a session with no rows, null when the database can't be read", () => {
+    expect(readOpencodeMessagesFrom("ses_none", 0, file)).toEqual({ from: 0, messages: [], next: 0 });
+    expect(readOpencodeMessagesFrom("ses_native", 0, MISSING())).toBeNull();
   });
 });

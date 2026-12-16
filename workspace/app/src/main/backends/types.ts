@@ -128,6 +128,31 @@ export interface PromptToolCall {
 }
 
 /**
+ * One message of a session as the search box reads it (epic session-search,
+ * `Backend.readMessagesFrom`): a prompt the builder typed, or a reply of the agent.
+ */
+export interface SessionMessage {
+  who: "you" | "agent";
+  text: string;
+  // When it was written, ms since epoch, when the record says.
+  at?: number;
+  // Where it is in the session's record, in the backend's own unit (Claude: the byte
+  // offset of its row; OpenCode: its row's `seq`), for reading on from there.
+  pos: number;
+}
+
+/** A read of a session's messages from a point (`Backend.readMessagesFrom`). */
+export interface MessagesRead {
+  // Where this read started. Every message the caller holds at or after it is
+  // replaced by `messages`: 0 when the record was rewritten and is read whole again,
+  // or the start of a row that may have grown since (OpenCode's reply being written).
+  from: number;
+  messages: SessionMessage[];
+  // Where the next read starts.
+  next: number;
+}
+
+/**
  * What the builder last said in a session and what happened since: the voice
  * secretary's material for a brief (`Backend.readBuilderTurn`).
  */
@@ -360,6 +385,20 @@ export interface Backend {
    * transcript.
    */
   readFirstMessage(sessionId: string): string | null;
+
+  /**
+   * The builder's prompts and the agent's replies in this session, from `from` (0:
+   * the start) on, oldest first, for the search box (epic session-search). Only what
+   * the builder typed and the agent's prose: never tool calls or their output, the
+   * agent's thinking, the CLI's own commands and rows, or a subagent's conversation.
+   * A read that starts again at 0 says so in `from`.
+   *
+   * `{ from, messages: [], next: from }` when nothing is new, also when the session
+   * has no record yet; null when the record can't be read. Reads only what is new
+   * since `from`, yielding between chunks, so a whole long session read for the first
+   * time never holds up the main process for long.
+   */
+  readMessagesFrom(sessionId: string, from: number): Promise<MessagesRead | null>;
 
   /**
    * How full this session's context window is, from the newest assistant turn.
