@@ -679,9 +679,10 @@ function mayHoldMessage(line: string): boolean {
  * next time. A file shorter than `from` was rewritten, and is read from the start.
  * Rows of a subagent (`isSidechain`) are left out. Null when the file can't be read.
  *
- * Each message's `pos` is its row's byte offset. A command row (`/review`) at the end
- * of what is read, its prompt not written yet, is taken for a local command and left
- * out; one read with its prompt is a prompt like any other.
+ * Each message's `pos` is its row's byte offset. A command row (`/review`) is the
+ * builder's prompt only once the row after it says so (claudeTurnEntries), so one
+ * last in a chunk is read again with the next chunk, and one last in the file is
+ * where the next read starts (`next`): its prompt row may not be written yet.
  */
 export async function readClaudeMessagesFrom(
   jsonlPath: string,
@@ -698,6 +699,10 @@ export async function readClaudeMessagesFrom(
     const { size } = await handle.stat();
     const start = size < from ? 0 : from;
     const messages: SessionMessage[] = [];
+    // Row offsets by uuid, so each entry gets its row's place.
+    const offsets = new Map<string, number>();
+    // A command row last in the chunk before, and where it is.
+    let carried: { row: Record<string, unknown>; pos: number } | null = null;
     let at = start;
     while (at < size) {
       const length = Math.min(chunkBytes, size - at);
@@ -714,9 +719,7 @@ export async function readClaudeMessagesFrom(
         buffer = line;
         end = line.length - 1;
       }
-      // Row offsets by uuid, so each entry gets its row's place.
-      const offsets = new Map<string, number>();
-      const rows: unknown[] = [];
+      const rows: Record<string, unknown>[] = carried ? [carried.row] : [];
       let lineStart = 0;
       while (lineStart <= end) {
         const lineEnd = buffer.indexOf(NEWLINE, lineStart);
@@ -734,7 +737,20 @@ export async function readClaudeMessagesFrom(
         if (typeof row.uuid === "string") offsets.set(row.uuid, pos);
         rows.push(row);
       }
-      for (const entry of claudeTurnEntries(rows)) {
+      const entries = claudeTurnEntries(rows);
+      // claudeTurnEntries takes a command row it ends on for a local one: kept back
+      // for the rows after it instead.
+      const lastRow = rows.at(-1);
+      const tail = entries.at(-1);
+      carried = null;
+      if (lastRow && tail?.local && tail.kind === "user" && tail.id && tail.id === lastRow.uuid) {
+        const pos = offsets.get(tail.id);
+        if (pos !== undefined) {
+          carried = { row: lastRow, pos };
+          entries.pop();
+        }
+      }
+      for (const entry of entries) {
         if (entry.local || (entry.kind !== "user" && entry.kind !== "assistant")) continue;
         const uuid = entry.id?.split(":")[0];
         messages.push({
@@ -748,7 +764,7 @@ export async function readClaudeMessagesFrom(
       // The main process's turn: terminals, IPC, the phone.
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
-    return { from: start, messages, next: at };
+    return { from: start, messages, next: carried ? carried.pos : at };
   } catch {
     return null;
   } finally {

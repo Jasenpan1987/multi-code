@@ -117,7 +117,7 @@ lands on the line or quotes it.
 
 ### T-1608: QA and cross-model review
 - **Type:** qa
-- **Status:** backlog
+- **Status:** done
 - **Story:** all
 - **Description:** Walk every acceptance criterion of the PRD in a dev build with fake contacts and an isolated `--user-data-dir`, over CDP, with screenshots; write `qa-report.md`. A cross-model review of the whole epic's diff, fix what is real. Bring `README.md` and `README.zh-CN.md` up to date. List the checks only the builder can do (real sessions, real IME).
 - **Acceptance:** Every criterion checked or listed for the builder; review findings fixed or answered.
@@ -140,3 +140,4 @@ lands on the line or quotes it.
 - 2026-12-17: T-1603 done: `ProcessManager.searchSaid`, IPC `search-said`; the index reads every session 5 s after the launch's restore, and each search reads what is new for up to 150 ms. Its dev-build check moves to T-1606, which has the UI to drive it.
 - 2026-12-17: T-1606 done. Checked in a dev build with fake Claude transcripts: hits by a reply and by a prompt, a stopped session, the first message of a renamed row from main, no session listed twice, a message written while the app runs found at the next open (T-1603's check). "Reading N sessions…" is covered by tests only.
 - 2026-12-17: T-1607 done. A pick tries any terminal drawn into its scrollback (a stopped Claude session's too, while its terminal still holds the line), else quotes the match. Checked in a dev build with a stand-in CLI that draws a conversation between filler: the row scrolled into sight and marked (seen in a screenshot: a hidden window doesn't redraw its DOM rows); the bar for a running session without the line and for a stopped one; ✕ and another selection close it. The full suite's `cloneRepo` block fails the same on the code before this task (a race in its fake git, see the final report).
+- 2026-12-17: T-1608 done: QA report, README in both languages, cross-model review (main clean in round 2, renderer in round 3) and `/code-review`; nine findings fixed, three answered with measurements (qa-report.md, Review).

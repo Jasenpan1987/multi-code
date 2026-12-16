@@ -663,10 +663,11 @@ export function App() {
   // terminal of the session being left: it loses the focus as the jump starts, and
   // the shown one takes it once React has drawn it, unless a dialog is open by then.
   const openSession = useCallback(
-    async (id: string, source: SelectSource) => {
+    // Resolves to whether it selected the session: false when overtaken.
+    async (id: string, source: SelectSource): Promise<boolean> => {
       // A selection made while the folds were saving wins: this one then neither
       // selects nor takes the focus.
-      await jumpUnlessOvertaken(selectionSeq, id, source, {
+      return jumpUnlessOvertaken(selectionSeq, id, source, {
         pending: pendingJumpRef,
         leave: () => {
           const focused = document.activeElement;
@@ -719,17 +720,24 @@ export function App() {
       flushSync(() => setSearchOpen(false));
       searchFocusRef.current = null;
       setFoundQuote(null);
-      void openSession(id, "search").then(() => {
-        if (!said || selectedIdRef.current !== id) return;
+      // The builder asked for this line: a turn's end waiting to show its conclusion
+      // would scroll away from it once the terminal shows.
+      if (said) cancelReplyJump(id);
+      void openSession(id, "search").then((selected) => {
+        // Overtaken by another selection, even one that ended on this session: that
+        // one is the builder's choice now.
+        if (!selected || !said || selectedIdRef.current !== id) return;
+        // Any selection after this one, the same session's again included, wins.
+        const seq = selectionSeq.current();
         setTimeout(() => {
-          if (selectedIdRef.current !== id) return;
+          if (selectionSeq.current() !== seq || selectedIdRef.current !== id) return;
           const needle = saidNeedle(said.hit.text, said.words);
           if (needle && scrollToSaid(id, needle)) return;
           setFoundQuote({ id, said });
         }, LAND_DELAY_MS);
       });
     },
-    [openSession]
+    [openSession, selectionSeq]
   );
   // ⌘F opens the box from anywhere, and closes it again. Not over another dialog:
   // what is half typed in it stays. Cmd chords never reach a terminal, so this takes

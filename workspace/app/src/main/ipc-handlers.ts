@@ -232,14 +232,15 @@ export function registerIpcHandlers() {
 
   ipcMain.handle("take-startup-notes", () => processManager.takeStartupNotes());
 
-  // The search box's "Said in a session". Words as the box splits them; a list that
-  // isn't one, or is past what a person types, gets an empty answer.
+  // The search box's "Said in a session". Words as the box splits them; anything that
+  // isn't gets an empty answer. A paste past the limits is cut to them: the first
+  // words, each word's start, so the box still finds where it was said.
   ipcMain.handle("search-said", (_event, words: unknown) => {
-    const valid =
-      Array.isArray(words) &&
-      words.length <= SEARCH_WORDS_MAX &&
-      words.every((w) => typeof w === "string" && w.length > 0 && w.length <= SEARCH_WORD_MAX);
-    return processManager.searchSaid(valid ? (words as string[]).map((w) => w.toLowerCase()) : []);
+    const valid = Array.isArray(words) && words.every((w) => typeof w === "string" && w.length > 0);
+    const kept = valid
+      ? (words as string[]).slice(0, SEARCH_WORDS_MAX).map((w) => w.slice(0, SEARCH_WORD_MAX).toLowerCase())
+      : [];
+    return processManager.searchSaid(kept);
   });
 
   ipcMain.handle("mark-selected", (_event, id: unknown) => {

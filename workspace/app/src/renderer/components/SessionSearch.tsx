@@ -169,7 +169,7 @@ export function SessionSearch({
   }, [words, items, selectedId, askSaid, said, wordsKey]);
 
   const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
-  const activeIndex = Math.min(active, Math.max(0, rows.length - 1));
+  const activeIndex = Math.max(0, Math.min(active, rows.length - 1));
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -186,24 +186,42 @@ export function SessionSearch({
     if (row) onPick(row.item.id, row.said ? { hit: row.said, words } : undefined);
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  // The box's keys, taken from the whole window while it is open, so they work
+  // wherever the focus went (a drag of the list's scrollbar let go outside the box
+  // can take it from the input). Any other key brings the focus back to the input
+  // first, so what is typed goes there. A chord with Cmd, Ctrl or Option is left
+  // alone: ⌘F is App's, and the input's own (⌘A, ⌘V) stay as they are.
+  const onKey = (e: KeyboardEvent) => {
     // An input method's own keys: Enter confirms its characters, the arrows pick
     // among them.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const handled = ["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key);
+    if (!handled) {
+      if (document.activeElement !== inputRef.current) inputRef.current?.focus();
+      return;
+    }
+    // Not on to anything behind the box: the diff window closes on Esc too.
+    e.preventDefault();
+    e.stopPropagation();
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive(Math.min(rows.length - 1, activeIndex + 1));
+      setActive(Math.max(0, Math.min(rows.length - 1, activeIndex + 1)));
     } else if (e.key === "ArrowUp") {
-      e.preventDefault();
       setActive(Math.max(0, activeIndex - 1));
     } else if (e.key === "Enter") {
-      e.preventDefault();
       pick(rows[activeIndex]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
+    } else {
       onClose();
     }
   };
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
 
   const typed = (value: string, composing: boolean) => {
     setQuery(value);
@@ -302,7 +320,20 @@ export function SessionSearch({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="search-box" role="dialog" aria-label="Find a session">
+      <div
+        className="search-box"
+        role="dialog"
+        aria-label="Find a session"
+        // A press anywhere in the box but the input leaves the focus in the input, so
+        // the box's keys keep working. Not on the list itself, whose scrollbar it
+        // would stop: the input gets the focus back as the press ends.
+        onMouseDown={(e) => {
+          if (e.target !== inputRef.current && e.target !== resultsRef.current) e.preventDefault();
+        }}
+        onMouseUp={() => {
+          if (document.activeElement !== inputRef.current) inputRef.current?.focus();
+        }}
+      >
         <input
           ref={inputRef}
           className="search-input"
@@ -315,7 +346,6 @@ export function SessionSearch({
           aria-controls="search-results"
           onChange={(e) => typed(e.target.value, (e.nativeEvent as InputEvent).isComposing === true)}
           onCompositionEnd={(e) => typed(e.currentTarget.value, false)}
-          onKeyDown={onKeyDown}
         />
         <div className="search-results" id="search-results" role="listbox" ref={resultsRef}>
           {sections.length === 0 ? (

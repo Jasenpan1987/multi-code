@@ -395,8 +395,10 @@ export interface Backend {
    *
    * `{ from, messages: [], next: from }` when nothing is new, also when the session
    * has no record yet; null when the record can't be read. Reads only what is new
-   * since `from`, yielding between chunks, so a whole long session read for the first
-   * time never holds up the main process for long.
+   * since `from`. A first read of a long session must not hold the main process up
+   * for long: Claude's yields between 1 MB chunks; OpenCode's is one query, since its
+   * prompts and replies are small next to its tool output, which stays in SQLite
+   * (2026-12-17, the builder's 38 sessions: no stall over 10 ms either way).
    */
   readMessagesFrom(sessionId: string, from: number): Promise<MessagesRead | null>;
 

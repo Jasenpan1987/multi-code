@@ -122,6 +122,20 @@ describe("SessionTextIndex", () => {
     expect(index.search(["stale"]).hits).toEqual([]);
   });
 
+  it("cuts a long message from the start of the line its match is on", async () => {
+    const { records, read } = fakeRecords();
+    // One line, the match 3000 characters in, in a message twice the cut.
+    const line = "First the schema. " + "x".repeat(3000) + " the migration needs a lock ";
+    const long = "Intro\n" + line + "y".repeat(HIT_TEXT_MAX * 2);
+    records.set("sa", [agent(1, long)]);
+    const index = new SessionTextIndex(read);
+    index.track([{ instanceId: "a", backend: "claude", sessionId: "sa" }]);
+    await index.refresh();
+    const text = index.search(["migration"]).hits[0].text;
+    expect(text.startsWith("First the schema.")).toBe(true);
+    expect(text).toContain("migration");
+  });
+
   it("cuts a long message around its match", async () => {
     const { records, read } = fakeRecords();
     const long = "a".repeat(HIT_TEXT_MAX * 2) + " needle " + "b".repeat(100);

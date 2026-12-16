@@ -51,6 +51,22 @@ terminal checks were read from screenshots, which force a frame.
 - A start or restart rebuilt the contact's record without its last-selected time, so every
   session restored at launch lost it. Fixed in T-1605 with a test.
 
+## Review
+
+- Cross-model review with `github-copilot/gemini-4-neon`, in two areas (main process and
+  shared; renderer and shared), against `cec439c`: main clean in round 2, renderer clean in
+  round 3 (its first try timed out and was run again). About $1.89 in all.
+- `/code-review` (medium) over the same range: one important finding, five nits.
+- Fixed: a slash command's prompt lost when its row ended a read chunk or the file (found by
+  both); a turn-end jump scrolling away from a search landing; the highlight stuck at -1
+  after ↓ with no rows; the box's keys lost when its input lost the focus, and Esc reaching
+  the diff window behind; a landing of an overtaken pick; a long message cut mid-line, so
+  its line couldn't be found; a long paste dropping "Said in a session"; an OpenCode
+  terminal on its home screen still searched; the read contract's wording for OpenCode.
+- Not fixed, measured instead: the transcript path looked up on each refresh (7 ms over 38
+  sessions), OpenCode's one-query read (no stall over 10 ms), a contacts.json save per
+  selection (a few KB, written atomically).
+
 ## For the builder (needs a real session or a person)
 
 1. In the installed app, with your real sessions: press ⌘F, type a word you remember saying

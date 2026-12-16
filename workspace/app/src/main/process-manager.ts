@@ -986,10 +986,12 @@ export class ProcessManager {
 
   // The session of each contact the search box searches: the one its terminal shows
   // or its next start resumes, as for its first message (refreshFirstMessage). None
-  // for a contact with no session yet, or whose folder's latest is another's.
+  // for a contact with no session yet, whose folder's latest is another's, or whose
+  // OpenCode terminal is on its home screen (no session shown).
   private searchedSessions(): TrackedSession[] {
     const sessions: TrackedSession[] = [];
     for (const instance of this.instances.values()) {
+      if (instance.homeShown) continue;
       const sessionId = this.readableSessionId(instance);
       if (!sessionId) continue;
       if (

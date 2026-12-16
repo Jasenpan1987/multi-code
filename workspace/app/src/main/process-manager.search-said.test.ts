@@ -98,6 +98,17 @@ describe("searchSaid", () => {
     expect(state.reads).toContain("claude:s-a@2");
   });
 
+  it("leaves out an OpenCode terminal on its home screen, which shows no session", async () => {
+    const pm = new ProcessManager();
+    pm.loadSavedContacts();
+    (pm as unknown as { instances: Map<string, { homeShown?: boolean }> }).instances.get("b")!.homeShown = true;
+
+    const answer = await pm.searchSaid(["dark"]);
+
+    expect(answer.hits).toEqual([]);
+    expect(Object.keys(answer.firstMessages)).toEqual(["a"]);
+  });
+
   it("drops a removed contact", async () => {
     const pm = new ProcessManager();
     pm.loadSavedContacts();

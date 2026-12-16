@@ -816,6 +816,41 @@ describe("readClaudeMessagesFrom", () => {
     expect(read?.next).toBe(fs.statSync(p).size);
   });
 
+  // A command the builder typed: its row, then its prompt as an isMeta child.
+  const commandRow = (n: number, name: string) => ({
+    ...row(n, typed(`<command-name>${name}</command-name>\n<command-message>x</command-message>\n<command-args></command-args>`)),
+  });
+  const promptOf = (n: number, parent: number) => ({
+    ...row(n, typed([{ type: "text", text: "Review this change." }], { isMeta: true })),
+    parentUuid: `u${parent}`,
+  });
+
+  it("keeps a command row last in a chunk for the chunk after it", async () => {
+    // Small chunks: the command row ends the first, its prompt starts the second.
+    const p = file("f.jsonl", [ROWS[0], commandRow(20, "/review"), promptOf(21, 20), ROWS[1]]);
+    const first = JSON.stringify(ROWS[0]).length + 1 + JSON.stringify(commandRow(20, "/review")).length + 1;
+    const read = await readClaudeMessagesFrom(p, 0, first + 5);
+    expect(texts(read)).toEqual([
+      "you: fix the refresh token bug",
+      "you: /review",
+      "agent: The cookie is SameSite=Strict, so it is never sent.",
+    ]);
+  });
+
+  it("starts the next read at a command row the file ends on", async () => {
+    const p = file("g.jsonl", [ROWS[0], commandRow(20, "/review")]);
+    const first = await readClaudeMessagesFrom(p, 0);
+    expect(texts(first)).toEqual(["you: fix the refresh token bug"]);
+    expect(first?.next).toBe(JSON.stringify(ROWS[0]).length + 1);
+    // Read again with its prompt still not written: still waiting there.
+    const again = await readClaudeMessagesFrom(p, first?.next ?? 0);
+    expect(again).toMatchObject({ messages: [], next: first?.next });
+    fs.appendFileSync(p, JSON.stringify(promptOf(21, 20)) + "\n");
+    const third = await readClaudeMessagesFrom(p, again?.next ?? 0);
+    expect(texts(third)).toEqual(["you: /review"]);
+    expect(third?.next).toBe(fs.statSync(p).size);
+  });
+
   it("is null for a file that can't be read, empty when nothing is new", async () => {
     expect(await readClaudeMessagesFrom(path.join(dir, "missing.jsonl"), 0)).toBeNull();
     const p = file("e.jsonl", ROWS.slice(0, 1));

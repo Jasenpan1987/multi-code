@@ -146,11 +146,15 @@ export class SessionTextIndex {
   }
 }
 
-// A long message cut to HIT_TEXT_MAX with its first match inside, from a little
-// before it. Lower-casing that changes the length leaves the start as it is.
+// A long message cut to HIT_TEXT_MAX with its first match inside: from the start of
+// the line the match is on, so the terminal can still find that line (saidNeedle),
+// or from HIT_TEXT_LEAD before it when that line is too long. Lower-casing that
+// changes the length leaves the start as it is.
 function around(text: string, lower: string, words: readonly string[]): string {
   if (text.length <= HIT_TEXT_MAX) return text;
   const at = lower.length === text.length ? Math.min(...words.map((w) => lower.indexOf(w))) : 0;
-  const start = Math.max(0, Math.min(at - HIT_TEXT_LEAD, text.length - HIT_TEXT_MAX));
+  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+  const from = at - lineStart <= HIT_TEXT_MAX - HIT_TEXT_LEAD ? lineStart : at - HIT_TEXT_LEAD;
+  const start = Math.max(0, Math.min(from, text.length - HIT_TEXT_MAX));
   return text.slice(start, start + HIT_TEXT_MAX);
 }
