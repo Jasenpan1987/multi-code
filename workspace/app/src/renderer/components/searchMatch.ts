@@ -246,3 +246,22 @@ export function snippet(text: string, words: readonly string[]): string {
   const start = space === -1 || space < at - 2 * SNIPPET_LEAD ? at - SNIPPET_LEAD : space + 1;
   return `…${line.slice(start)}`;
 }
+
+/** What ⌘F does (Story 1): open the box, close it, or nothing. */
+export type SearchChord = "open" | "close" | "none";
+
+/**
+ * What a key press does to the box: ⌘F alone opens it, or closes it while open. Not
+ * over another dialog, so what is half typed there stays. A held ⌘F does nothing
+ * more than its first press.
+ */
+export function searchChord(
+  e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat">,
+  boxOpen: boolean,
+  otherDialogOpen: boolean
+): SearchChord {
+  if (e.code !== "KeyF" || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return "none";
+  if (e.repeat) return "none";
+  if (boxOpen) return "close";
+  return otherDialogOpen ? "none" : "open";
+}

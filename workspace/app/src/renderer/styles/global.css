@@ -4584,3 +4584,214 @@ button.secretary-bar-title:hover .secretary-bar-name {
   background: rgba(58, 158, 84, 0.16);
   outline-color: #3a9e54;
 }
+
+/* The search box and its bar (epic session-search; the mock
+   .omt/probes/session-search/session-search.html). Light in every theme, as the
+   sidebar and the dialogs are. */
+.find-session {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 6px 4px;
+  height: 24px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11px;
+  color: #4a6a8f;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(45, 90, 138, 0.35);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.find-session:hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.find-session-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.find-session kbd,
+.search-foot kbd {
+  font-family: inherit;
+  font-size: 10px;
+  color: #2d5a8a;
+  background: #fff;
+  border: 1px solid #9fb6d9;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+/* Over the diff window too (.diff-window, 1100), as the note dialog is. */
+.dialog-overlay.search-overlay {
+  z-index: 1200;
+  align-items: flex-start;
+  padding-top: 60px;
+  background: rgba(20, 40, 70, 0.18);
+}
+
+.search-box {
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f7faff;
+  border: 1px solid #6f95c4;
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(20, 40, 70, 0.35);
+  color: #1a1a1a;
+}
+
+.search-input {
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  color: #1a1a1a;
+  background: #fff;
+  border: none;
+  border-bottom: 1px solid #c9d8ec;
+  outline: none;
+}
+
+.search-results {
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.search-head {
+  padding: 6px 12px 3px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #5a7393;
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.search-row.active {
+  background: #dbe8fb;
+  border-left-color: #2d5a8a;
+}
+
+.search-row .avatar {
+  width: 24px;
+  height: 22px;
+}
+
+.search-row .avatar svg {
+  width: auto;
+  height: 15px;
+}
+
+.search-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.search-line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.search-name.row-default {
+  font-style: italic;
+  color: #4a5a6e;
+}
+
+.search-row.stopped .search-name {
+  color: #777;
+}
+
+.search-project {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  background: #dfe6ef;
+  color: #3d4b5c;
+}
+
+.search-why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: #5a6f88;
+}
+
+.search-tail {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.search-tail .unread-badge {
+  margin-left: 0;
+}
+
+.search-state {
+  font-size: 10px;
+  color: #6c8099;
+}
+
+.search-box mark {
+  color: inherit;
+  background: #ffe066;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.search-empty {
+  padding: 14px 12px;
+  color: #5a6f88;
+}
+
+.search-foot {
+  display: flex;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 10px;
+  color: #5a7393;
+  background: #eef3fb;
+  border-top: 1px solid #c9d8ec;
+}
+
+.search-foot .grow {
+  flex: 1;
+}

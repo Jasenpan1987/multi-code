@@ -1,13 +1,13 @@
 # PRD: Session search
 
-**Version:** 1.0
+**Version:** 1.1
 **Last Updated:** 2026-12-16
 **Status:** approved
 **Owner:** Jasen
 
 ## Overview
 
-One box, opened with ⌘K or a bar at the top of the sidebar, gets the builder to any
+One box, opened with ⌘F or a bar at the top of the sidebar, gets the builder to any
 session in the sidebar fast. Typing finds a session by its name, project, worktree, note or
 first message, or by something the builder or the agent said in it. Enter selects the
 session; from a match in the conversation, the builder lands on that line when the terminal
@@ -39,11 +39,11 @@ can show it.
 **So that** finding a session starts at once, wherever I am
 
 **Acceptance Criteria:**
-- [ ] ⌘K opens the box over the app, with the cursor in it. It works with the focus in a terminal, the sidebar or the toolbox.
-- [ ] A bar at the top of the sidebar, above the list, reads "🔍 Find a session" with `⌘K` at its right end, as in the mock. A click on it opens the box.
-- [ ] Esc, ⌘K again, or a click outside the box closes it. Closing without a pick gives the focus back to where it was.
+- [ ] ⌘F opens the box over the app, with the cursor in it. It works with the focus in a terminal, the sidebar or the toolbox.
+- [ ] A bar at the top of the sidebar, above the list, reads "🔍 Find a session" with `⌘F` at its right end, as in the mock. A click on it opens the box.
+- [ ] Esc, ⌘F again, or a click outside the box closes it. Closing without a pick gives the focus back to where it was.
 - [ ] Keys typed in the box never reach a terminal.
-- [ ] While another dialog is open (New, Rename, Note, Duplicate, a confirmation), ⌘K does nothing. ⚠️ Assumption (G-1404).
+- [ ] While another dialog is open (New, Rename, Note, Duplicate, a confirmation), ⌘F does nothing. ⚠️ Assumption (G-1404).
 
 ### Story 2: With nothing typed, the sessions waiting for me, then my recent ones
 
@@ -54,7 +54,7 @@ can show it.
 **Acceptance Criteria:**
 - [ ] With nothing typed, the box lists every session in the sidebar in two sections, as in the mock: "Waiting for you" (sessions with unread alerts), then "Recent" (the rest, the most recently selected first).
 - [ ] "Waiting for you" is left out when no session waits.
-- [ ] The session on screen comes last, marked "on screen". So ⌘K then Enter opens a session waiting for you, else the session selected before this one.
+- [ ] The session on screen comes last, marked "on screen". So ⌘F then Enter opens a session waiting for you, else the session selected before this one.
 - [ ] "Selected" means any way the sidebar selects a session: a click, Cmd+1…9, Option+Shift+↑/↓, or this box.
 - [ ] When each session was last selected is kept across restarts. Sessions never selected follow, in sidebar order. ⚠️ Assumption (G-1402).
 - [ ] Each row shows the backend's icon, the session's name, its worktree (⑂ name) if any, the project's label in the project's colour, and its state: working, stopped, or its unread count.
@@ -117,7 +117,7 @@ can show it.
 
 ## Non-Functional Requirements
 
-- **Performance:** The box opens within 100 ms of ⌘K. Results update within 50 ms of a key press for name and details, and within 200 ms for "Said in a session", once read. Measured load: 25 Claude Code transcripts, 117 MB, about 1.1 million characters of prompts and replies; 9 OpenCode sessions, 907 messages, 8.7 MB. Reading them at launch must not slow the terminals or the sidebar.
+- **Performance:** The box opens within 100 ms of ⌘F. Results update within 50 ms of a key press for name and details, and within 200 ms for "Said in a session", once read. Measured load: 25 Claude Code transcripts, 117 MB, about 1.1 million characters of prompts and replies; 9 OpenCode sessions, 907 messages, 8.7 MB. Reading them at launch must not slow the terminals or the sidebar.
 - **Security and privacy:** Transcripts and OpenCode's database are read only, never written. Nothing leaves the Mac. No copy of the conversation text is written to disk: it is kept in memory and read again at each launch. ⚠️ Assumption (G-1403).
 - **Scalability:** Built for up to 200 sessions in the sidebar.
 - **Accessibility:** Everything works from the keyboard alone.
@@ -136,7 +136,7 @@ can show it.
 
 ## Out of Scope
 
-- ⌘F to find text inside a terminal.
+- Finding text inside a terminal. ⌘F opens the search box instead (G-1409).
 - Search by tool output: "which agent hit this error", "which agent touched this file".
 - Removed sessions, sessions not in the sidebar, and a contact's earlier sessions (before a `/clear`). Long-term history search is a separate tool's job.
 - Pinyin initials (G-1405).
@@ -151,11 +151,12 @@ builder can change cheaply.
 
 ## Success Metrics
 
-- The builder reaches any session in the sidebar with ⌘K, a few keys and Enter, in under
+- The builder reaches any session in the sidebar with ⌘F, a few keys and Enter, in under
   3 seconds.
 - The builder finds a session by something said in it when they don't remember its name.
 - The builder stops scrolling and opening folds to find a session.
 
 ## Changelog
 
+- v1.1 (2026-12-16): ⌘F instead of ⌘K, as the builder asked (G-1409).
 - v1.0 (2026-12-16): First version. The button and the empty box's order follow the mock, as the builder asked.

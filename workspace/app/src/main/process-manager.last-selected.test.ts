@@ -102,6 +102,19 @@ describe("markSelected", () => {
     expect(state.saved[0].lastSelectedAt).toBe(1234);
   });
 
+  it("keeps the time through a start and a restart", () => {
+    state.saved = [{ ...A, lastSelectedAt: 1234 }];
+    const pm = new ProcessManager();
+    pm.loadSavedContacts();
+
+    pm.startInstance("a");
+    expect(pm.listInstances()[0].lastSelectedAt).toBe(1234);
+    expect(state.saved[0].lastSelectedAt).toBe(1234);
+    pm.killInstance("a");
+    pm.restartInstance("a");
+    expect(pm.listInstances()[0].lastSelectedAt).toBe(1234);
+  });
+
   it("drops a stored value that is not a time", () => {
     state.saved = [{ ...A, lastSelectedAt: "yesterday" as unknown as number }, { ...B, lastSelectedAt: -5 }];
     const pm = new ProcessManager();

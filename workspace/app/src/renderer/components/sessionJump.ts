@@ -22,7 +22,9 @@ export type SelectSource =
   | "startup-notes"
   | "secretary"
   | "go-to"
-  | "new";
+  | "new"
+  // A pick in the search box (epic session-search).
+  | "search";
 
 /** Whether selecting a session this way opens what folds it away. */
 export function revealsOn(source: SelectSource): boolean {

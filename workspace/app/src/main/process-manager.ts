@@ -1207,6 +1207,8 @@ export class ProcessManager {
       instance.backend,
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
+    // A new process, the same contact: it keeps when the builder last selected it.
+    started.lastSelectedAt = instance.lastSelectedAt;
     this.instances.set(id, started);
     if (started.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
       this.persist();
@@ -1843,6 +1845,8 @@ export class ProcessManager {
       instance.backend,
       this.sessionStartFor(id, instance.cwd, instance.backend, instance.ownSessionId)
     );
+    // A new process, the same contact: it keeps when the builder last selected it.
+    restarted.lastSelectedAt = instance.lastSelectedAt;
     this.instances.set(id, restarted);
     if (restarted.ownSessionId !== instance.ownSessionId || this.openIds.has(id) !== wasOpen) {
       this.persist();

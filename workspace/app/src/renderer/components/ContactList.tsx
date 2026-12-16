@@ -188,6 +188,8 @@ interface ContactListProps {
   onRename: (id: string, name: string) => void;
   // Opens the note dialog for this contact (epic session-notes).
   onEditNote: (id: string) => void;
+  // Opens the search box (epic session-search).
+  onFind: () => void;
   // One session drag, as an intent: `dragId` before or after `targetId`, both in one
   // project. Main applies it inside the project (moveInProject). Settles once the
   // list main sends back is drawn, or the move is refused.
@@ -222,6 +224,7 @@ export function ContactList({
   onDuplicate,
   onRename,
   onEditNote,
+  onFind,
   onMove,
   onMoveProject,
   onNewSession,
@@ -887,6 +890,12 @@ export function ContactList({
         aria-label="Hide the session list"
       >
         ‹
+      </button>
+      {/* The search box's way in for the mouse, as in the mock (epic session-search). */}
+      <button type="button" className="find-session" onClick={onFind} title="Find a session (⌘F)">
+        <span aria-hidden="true">🔍</span>
+        <span className="find-session-label">Find a session</span>
+        <kbd>⌘F</kbd>
       </button>
       {noted.size > 0 && (
         <button

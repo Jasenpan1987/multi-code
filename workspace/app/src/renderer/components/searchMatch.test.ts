@@ -5,11 +5,12 @@ import {
   matchScore,
   matchSessions,
   searchItems,
+  searchChord,
   searchWords,
   shownText,
   snippet,
   type SearchSource,
-} from "./sessionSearch";
+} from "./searchMatch";
 
 // Sessions like the mock's (.omt/probes/session-search/session-search.html).
 const SESSIONS: SearchSource[] = [
@@ -203,5 +204,35 @@ describe("snippet", () => {
 
   it("puts the text on one line", () => {
     expect(snippet("first line\n\n  second", ["second"])).toBe("first line second");
+  });
+});
+
+describe("searchChord", () => {
+  const key = (over: Partial<KeyboardEvent> = {}) => ({
+    code: "KeyF",
+    metaKey: true,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    repeat: false,
+    ...over,
+  });
+
+  it("opens with ⌘F, and closes with it while open", () => {
+    expect(searchChord(key(), false, false)).toBe("open");
+    expect(searchChord(key(), true, false)).toBe("close");
+  });
+
+  it("does nothing over another dialog", () => {
+    expect(searchChord(key(), false, true)).toBe("none");
+  });
+
+  it("takes ⌘F alone, by the physical key, once per press", () => {
+    expect(searchChord(key({ shiftKey: true }), false, false)).toBe("none");
+    expect(searchChord(key({ ctrlKey: true }), false, false)).toBe("none");
+    expect(searchChord(key({ altKey: true }), false, false)).toBe("none");
+    expect(searchChord(key({ metaKey: false }), false, false)).toBe("none");
+    expect(searchChord(key({ code: "KeyG" }), false, false)).toBe("none");
+    expect(searchChord(key({ repeat: true }), true, false)).toBe("none");
   });
 });

@@ -33,7 +33,7 @@ one place that gets them to a given session fast. That is the goal of this epic.
 
 ## The mock
 
-One box opened with ⌘K, or with a button above the list:
+One box opened with ⌘F, or with a button above the list:
 
 - With nothing typed, it lists sessions. The mock put the ones waiting for the builder first,
   then the most recently used.
@@ -54,6 +54,8 @@ One box opened with ⌘K, or with a button above the list:
   the button next to "+ New". The builder found these questions unclear, and said the mock was
   right as it was. So the bar above the list stays (G-1408), and so does "Waiting for you",
   then "Recent" (G-1401).
+- **⌘F, not ⌘K.** While M1 was being built, the builder asked for ⌘F as the shortcut, the
+  most natural to them (G-1409).
 - **Pinyin initials** (`ss` finds a name written in Chinese characters for "search"): not
   asked; the agent left them out. 10 of the 43 names contain Chinese characters, and typing
   the characters finds them (G-1405).
@@ -78,5 +80,5 @@ One box opened with ⌘K, or with a button above the list:
   "come back to the conclusion" (`shared/replyStart.ts`, `TerminalView.tsx`). OpenCode and
   Claude's fullscreen renderer draw on the alternate screen and cannot be scrolled from
   outside.
-- No shortcut uses ⌘K today. Cmd chords never reach a terminal.
+- No shortcut uses ⌘F today. Cmd chords never reach a terminal.
 - Nothing records when a session was last selected.

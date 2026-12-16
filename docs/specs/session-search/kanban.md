@@ -28,7 +28,7 @@ before T-1606.
 
 ## Milestone 1: find a session by its name and details
 
-After M1, ⌘K or the bar opens the box; it lists sessions waiting for you, then recent ones,
+After M1, ⌘F or the bar opens the box; it lists sessions waiting for you, then recent ones,
 and finds a session by name, project, worktree, note and first message.
 
 ### T-1601: remember when each session was last selected
@@ -53,12 +53,12 @@ and finds a session by name, project, worktree, note and first message.
 - **Parallel with:** T-1601, T-1602
 - **Notes:** The name and project text must be the same strings the sidebar draws (`shared/projectGroups.ts` and the shared name-start helpers), not `alias` or the folder name directly.
 
-### T-1605: the box, the bar and ⌘K
+### T-1605: the box, the bar and ⌘F
 - **Type:** feature
-- **Status:** backlog
+- **Status:** done
 - **Story:** Story 1, Story 2, Story 3, Story 5 (selecting), Story 6
-- **Description:** A new `renderer/components/SessionSearch.tsx` (and its CSS) drawn as the mock draws the palette: the input ("Find a session: name, project, note, or something said in it"), sections "Waiting for you" / "Recent" or "Sessions", rows with the backend icon, name, ⑂ worktree, the project label in its colour, the state (working, stopped, unread count, on screen), the matched text highlighted, the footer (↑ ↓ move, Enter open, Esc close, "Sessions in the list only"), "No session in the list matches." A bar "🔍 Find a session ⌘K" at the top of the sidebar (`ContactList.tsx`) opens it. ⌘K in `App.tsx` toggles it, from any focus, and does nothing while a `.dialog-overlay` is open. ↑ ↓ and the mouse move the highlight; the first row is highlighted after each key. Enter or a click calls `openSession(id, "search")`; add `"search"` to `SelectSource` so the fold, the "N stopped" line or "Stopped projects" opens (`sessionJump.ts`). Esc, ⌘K or a click outside closes it and gives the focus back. While an IME composes, the list waits for `compositionend`.
-- **Acceptance:** Component tests for keys, IME, the dialog guard and focus return. In a dev build with fake contacts (isolated `--user-data-dir`), driven over CDP: open with ⌘K and with the bar, pick a session in a folded project and one in "Stopped projects", check the row shows and the terminal has the focus, screenshot light and dark.
+- **Description:** A new `renderer/components/SessionSearch.tsx` (and its CSS) drawn as the mock draws the palette: the input ("Find a session: name, project, note, or something said in it"), sections "Waiting for you" / "Recent" or "Sessions", rows with the backend icon, name, ⑂ worktree, the project label in its colour, the state (working, stopped, unread count, on screen), the matched text highlighted, the footer (↑ ↓ move, Enter open, Esc close, "Sessions in the list only"), "No session in the list matches." A bar "🔍 Find a session ⌘F" at the top of the sidebar (`ContactList.tsx`) opens it. ⌘F in `App.tsx` toggles it, from any focus, and does nothing while a `.dialog-overlay` is open. ↑ ↓ and the mouse move the highlight; the first row is highlighted after each key. Enter or a click calls `openSession(id, "search")`; add `"search"` to `SelectSource` so the fold, the "N stopped" line or "Stopped projects" opens (`sessionJump.ts`). Esc, ⌘F or a click outside closes it and gives the focus back. While an IME composes, the list waits for `compositionend`.
+- **Acceptance:** Component tests for keys, IME, the dialog guard and focus return. In a dev build with fake contacts (isolated `--user-data-dir`), driven over CDP: open with ⌘F and with the bar, pick a session in a folded project and one in "Stopped projects", check the row shows and the terminal has the focus, screenshot light and dark.
 - **Blocks:** T-1606
 - **Blocked by:** T-1601, T-1604
 - **Parallel with:** T-1602, T-1603
@@ -135,3 +135,4 @@ lands on the line or quotes it.
 ## Changelog
 
 - 2026-12-16: Generated from PRD v1.0.
+- 2026-12-16: T-1601 done. T-1604 done (the module is `searchMatch.ts`: `sessionSearch.ts` and `SessionSearch.tsx` differ only in case). T-1605 done with ⌘F instead of ⌘K (PRD v1.1, G-1409); its dev-build check found the last-selected time lost when a start or restart rebuilt the instance, fixed with a test. No DOM test library in the project, so the box's keys and clicks were checked over CDP.

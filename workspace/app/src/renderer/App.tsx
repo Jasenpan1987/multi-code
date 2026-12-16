@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { ContactList } from "./components/ContactList";
 import { NewInstanceDialog } from "./components/NewInstanceDialog";
 import {
@@ -11,6 +12,9 @@ import {
 import { ComposeBox } from "./components/ComposeBox";
 import { SecretaryBar } from "./components/SecretaryBar";
 import { NoteDialog } from "./components/NoteDialog";
+import { SessionSearch } from "./components/SessionSearch";
+import { searchChord } from "./components/searchMatch";
+import { colorsByProject } from "../shared/projectColors";
 import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
 import type { DuplicateChoice } from "./components/duplicateOptions";
@@ -675,6 +679,53 @@ export function App() {
     [handleSelect, changeFold, selectionSeq]
   );
 
+  // The search box (epic session-search): open or not, and what had the focus when
+  // it opened, which gets it back when the box closes with no pick.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchFocusRef = useRef<Element | null>(null);
+  const openSearch = useCallback(() => {
+    searchFocusRef.current = document.activeElement;
+    setSearchOpen(true);
+  }, []);
+  const closeSearch = useCallback(() => {
+    // An Esc held from the box never repeats into what gets the focus.
+    swallowHeldKeyRepeats(window);
+    flushSync(() => setSearchOpen(false));
+    const back = searchFocusRef.current;
+    searchFocusRef.current = null;
+    if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
+    else if (selectedIdRef.current) focusTerminalSoon(selectedIdRef.current);
+  }, []);
+  // A pick: the box goes first, synchronously, so the jump sees no dialog open and
+  // gives the session's terminal the focus; an Enter held from the box is swallowed
+  // there. What folds the session away opens (sessionJump, "search").
+  const pickFromSearch = useCallback(
+    (id: string) => {
+      swallowHeldKeyRepeats(window);
+      flushSync(() => setSearchOpen(false));
+      searchFocusRef.current = null;
+      void openSession(id, "search");
+    },
+    [openSession]
+  );
+  // ⌘F opens the box from anywhere, and closes it again. Not over another dialog:
+  // what is half typed in it stays. Cmd chords never reach a terminal, so this takes
+  // no key from one.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const open = document.querySelector(".search-overlay") !== null;
+      const other = document.querySelector(".dialog-overlay:not(.search-overlay)") !== null;
+      const chord = searchChord(e, open, other);
+      if (chord === "none") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (chord === "close") closeSearch();
+      else openSearch();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [openSearch, closeSearch]);
+
   // A new contact the builder will see: its project opens if folded (sessionJump,
   // "new"). `added` may not be in `instances` yet, so it is passed in.
   const revealNew = useCallback(
@@ -1270,6 +1321,7 @@ export function App() {
           onDuplicate={handleDuplicate}
           onRename={handleRename}
           onEditNote={setNoteEditId}
+          onFind={openSearch}
           folded={sidebarFolded}
           onToggleFolded={() => setSidebarFolded((f) => !f)}
           width={sidebarWidth}
@@ -1568,6 +1620,18 @@ export function App() {
           );
         })()}
       </div>
+
+      {/* Mounted only while open, so each opening starts empty. */}
+      {searchOpen && (
+        <SessionSearch
+          instances={grouped.listOrder.flatMap((id) => instanceById.get(id) ?? [])}
+          unreadCounts={unreadCounts}
+          selectedId={selectedId}
+          colorOf={colorsByProject([...grouped.running, ...grouped.stopped])}
+          onPick={pickFromSearch}
+          onClose={closeSearch}
+        />
+      )}
 
       {/* Mounted only while open, so each opening starts from the saved text. */}
       {noteEditInstance && (
