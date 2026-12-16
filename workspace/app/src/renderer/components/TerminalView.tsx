@@ -256,6 +256,35 @@ function scrollToReplyStart(instanceId: string, terminal: Terminal, needle: stri
   else parkedAt.delete(instanceId);
 }
 
+// How long a line the search box landed on stays marked.
+const SAID_MARK_MS = 2500;
+
+/**
+ * Shows the row a "Said in a session" match is on (epic session-search, Story 5):
+ * the newest row starting with `needle`, a third of the screen down, marked for a
+ * moment. Only in a terminal the CLI draws into the scrollback of (Claude Code's
+ * classic renderer); false when there is none, or the row is no longer in it, for the
+ * caller to quote the match instead. Nothing is written to the session.
+ */
+export function scrollToSaid(instanceId: string, needle: string): boolean {
+  const terminal = terminals.get(instanceId)?.terminal;
+  const buf = terminal?.buffer.active;
+  if (!terminal || !buf || buf.type !== "normal") return false;
+  const at = findReplyStart((i) => buf.getLine(i)?.translateToString(true), buf.length, needle);
+  if (at < 0) return false;
+  terminal.scrollToLine(Math.max(0, at - Math.floor(terminal.rows / 3)));
+  const marker = terminal.registerMarker(at - (buf.baseY + buf.cursorY));
+  if (marker) {
+    const mark = terminal.registerDecoration({ marker, width: terminal.cols, layer: "top" });
+    mark?.onRender((el) => el.classList.add("said-mark"));
+    setTimeout(() => {
+      mark?.dispose();
+      marker.dispose();
+    }, SAID_MARK_MS);
+  }
+  return true;
+}
+
 // Still where the last jump left it: the builder hasn't scrolled since.
 function isParked(instanceId: string, terminal: Terminal): boolean {
   const marker = parkedAt.get(instanceId);

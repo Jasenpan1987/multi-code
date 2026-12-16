@@ -13,6 +13,7 @@ import {
   searchWords,
   shownText,
   snippet,
+  type SaidFound,
   type SearchItem,
   type SessionMatch,
 } from "./searchMatch";
@@ -34,8 +35,8 @@ interface SessionSearchProps {
   selectedId: string | null;
   // Each project's colours by its folder, as the sidebar draws them.
   colorOf: ReadonlyMap<string, ProjectColors>;
-  // `said`: the message a "Said in a session" row matched.
-  onPick: (id: string, said?: SaidHit) => void;
+  // `said`: the message a "Said in a session" row matched, and the words.
+  onPick: (id: string, said?: SaidFound) => void;
   onClose: () => void;
 }
 
@@ -182,7 +183,7 @@ export function SessionSearch({
   }, [activeIndex, rows]);
 
   const pick = (row: Row | undefined) => {
-    if (row) onPick(row.item.id, row.said);
+    if (row) onPick(row.item.id, row.said ? { hit: row.said, words } : undefined);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

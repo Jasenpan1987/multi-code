@@ -104,7 +104,7 @@ lands on the line or quotes it.
 
 ### T-1607: land on the matched line, or quote it
 - **Type:** feature
-- **Status:** backlog
+- **Status:** done
 - **Story:** Story 5
 - **Description:** Picking a "Said in a session" row passes the matched message to the session's page. Claude Code in its classic renderer (`showsScrollback`), terminal holding the line: scroll it into sight and mark it for 2.5 s, reusing `replyNeedle` / `findReplyStart` from `shared/replyStart.ts` with the matched line of the message as the needle. Otherwise (OpenCode, Claude's fullscreen renderer, a stopped session, the line not found): a bar above the terminal, "Found here:", the quoted message, who said it and when, ✕ to close; it goes when another session is selected.
 - **Acceptance:** Unit tests for picking the needle and the fallback choice. In a dev build: a Claude classic session scrolls to an old line; a stopped session shows the bar.
@@ -139,3 +139,4 @@ lands on the line or quotes it.
 - 2026-12-17: T-1602 done. The index is `main/session-text.ts`; each backend reads through a new `Backend.readMessagesFrom` (Claude by byte offset, OpenCode by `seq`, its last row read again). Measured over the builder's 38 sidebar sessions, read-only: the first full read 0.2 to 0.4 s, the longest main-process stall 10 ms (1 MB chunks), a second refresh 7 ms, a search under 1 ms.
 - 2026-12-17: T-1603 done: `ProcessManager.searchSaid`, IPC `search-said`; the index reads every session 5 s after the launch's restore, and each search reads what is new for up to 150 ms. Its dev-build check moves to T-1606, which has the UI to drive it.
 - 2026-12-17: T-1606 done. Checked in a dev build with fake Claude transcripts: hits by a reply and by a prompt, a stopped session, the first message of a renamed row from main, no session listed twice, a message written while the app runs found at the next open (T-1603's check). "Reading N sessions…" is covered by tests only.
+- 2026-12-17: T-1607 done. A pick tries any terminal drawn into its scrollback (a stopped Claude session's too, while its terminal still holds the line), else quotes the match. Checked in a dev build with a stand-in CLI that draws a conversation between filler: the row scrolled into sight and marked (seen in a screenshot: a hidden window doesn't redraw its DOM rows); the bar for a running session without the line and for a stopped one; ✕ and another selection close it. The full suite's `cloneRepo` block fails the same on the code before this task (a race in its fake git, see the final report).

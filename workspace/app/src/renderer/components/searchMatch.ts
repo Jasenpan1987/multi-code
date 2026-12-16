@@ -6,6 +6,7 @@ import { projectName, projectOf } from "../../shared/projectGroups";
 import { firstLine } from "./sessionNotes";
 import { NEW_SESSION, memberRowName, namedAfterFolder, worktreeTag } from "./projectRows";
 import type { BackendName, SaidHit } from "../../shared/types";
+import { replyNeedle } from "../../shared/replyStart";
 
 /** One session as the box searches and draws it. */
 export interface SearchItem {
@@ -302,4 +303,23 @@ export function saidBy(who: SaidHit["who"], backend: BackendName): string {
 /** "Reading N sessions…" while main hasn't read them all yet. */
 export function readingLabel(count: number): string {
   return `Reading ${count} ${count === 1 ? "session" : "sessions"}…`;
+}
+
+/** A pick from "Said in a session": the message, and the words that found it. */
+export interface SaidFound {
+  hit: SaidHit;
+  words: readonly string[];
+}
+
+/**
+ * What the terminal looks for to show a match (Story 5): the start of the line its
+ * first match is on, read as replyNeedle reads a line (letters and digits); from the
+ * next lines when that one is too short to tell apart. Null when no line is.
+ */
+export function saidNeedle(text: string, words: readonly string[]): string | null {
+  const lower = text.toLowerCase();
+  const hits = words.map((w) => lower.indexOf(w)).filter((i) => i >= 0);
+  const at = hits.length > 0 && lower.length === text.length ? Math.min(...hits) : 0;
+  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+  return replyNeedle(text.slice(lineStart));
 }

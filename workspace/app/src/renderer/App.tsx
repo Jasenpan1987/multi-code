@@ -7,13 +7,15 @@ import {
   cleanupTerminal,
   getTerminal,
   cancelReplyJump,
+  scrollToSaid,
   showReplyOnFinish,
 } from "./components/TerminalView";
 import { ComposeBox } from "./components/ComposeBox";
 import { SecretaryBar } from "./components/SecretaryBar";
 import { NoteDialog } from "./components/NoteDialog";
 import { SessionSearch } from "./components/SessionSearch";
-import { searchChord } from "./components/searchMatch";
+import { saidBy, saidNeedle, searchChord, snippet, type SaidFound } from "./components/searchMatch";
+import { formatNoteTime } from "./components/sessionNotes";
 import { colorsByProject } from "../shared/projectColors";
 import { NoteBar, StartupNotesBar } from "./components/NoteBars";
 import { otherBackend } from "./components/duplicateOptions";
@@ -88,6 +90,10 @@ const DEFAULT_EXPANDED_SECTION = "git";
 const MOVE_FAILED = "Could not save the new order. It is still as it was.";
 // A fold change main could not save (changeFold).
 const FOLDS_FAILED = "Could not save the sidebar's folds. They are as they were.";
+
+// How long after a search pick shows the session its terminal is looked in for the
+// match: a terminal shown again first lays out at its size (epic session-search).
+const LAND_DELAY_MS = 120;
 
 // A session's terminal takes the focus once React has drawn it, on the next frame,
 // unless by then something else has it or a dialog has opened (focusStillWanted). A
@@ -696,15 +702,32 @@ export function App() {
     if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
     else if (selectedIdRef.current) focusTerminalSoon(selectedIdRef.current);
   }, []);
+  // The match a "Said in a session" pick couldn't be scrolled to, quoted above that
+  // session's terminal until ✕ or another session is selected (Story 5).
+  const [foundQuote, setFoundQuote] = useState<{ id: string; said: SaidFound } | null>(null);
+  useEffect(() => {
+    setFoundQuote((q) => (q && q.id !== selectedId ? null : q));
+  }, [selectedId]);
   // A pick: the box goes first, synchronously, so the jump sees no dialog open and
   // gives the session's terminal the focus; an Enter held from the box is swallowed
-  // there. What folds the session away opens (sessionJump, "search").
+  // there. What folds the session away opens (sessionJump, "search"). A match in
+  // what was said is then shown: its row in a Claude Code classic terminal that still
+  // holds it, else a quote of it. Once the terminal is drawn, so it has its size.
   const pickFromSearch = useCallback(
-    (id: string) => {
+    (id: string, said?: SaidFound) => {
       swallowHeldKeyRepeats(window);
       flushSync(() => setSearchOpen(false));
       searchFocusRef.current = null;
-      void openSession(id, "search");
+      setFoundQuote(null);
+      void openSession(id, "search").then(() => {
+        if (!said || selectedIdRef.current !== id) return;
+        setTimeout(() => {
+          if (selectedIdRef.current !== id) return;
+          const needle = saidNeedle(said.hit.text, said.words);
+          if (needle && scrollToSaid(id, needle)) return;
+          setFoundQuote({ id, said });
+        }, LAND_DELAY_MS);
+      });
     },
     [openSession]
   );
@@ -1375,6 +1398,33 @@ export function App() {
                 refocusShownTerminal();
               }}
             />
+          )}
+          {selectedInstance && foundQuote?.id === selectedInstance.id && (
+            // A match the terminal can't be scrolled to: OpenCode and Claude's
+            // fullscreen renderer scroll themselves, a stopped session has no screen
+            // of it (session-search Story 5).
+            <div className="found-bar" role="status">
+              <span className="found-bar-label">Found here:</span>
+              <q className="found-bar-text" title={foundQuote.said.hit.text}>
+                {snippet(foundQuote.said.hit.text, foundQuote.said.words)}
+              </q>
+              <span className="found-bar-who">
+                {saidBy(foundQuote.said.hit.who, selectedInstance.backend)}
+                {foundQuote.said.hit.at ? ` · ${formatNoteTime(foundQuote.said.hit.at)}` : ""}
+              </span>
+              <button
+                type="button"
+                className="found-bar-close"
+                title="Close"
+                aria-label="Close"
+                onClick={() => {
+                  setFoundQuote(null);
+                  refocusShownTerminal();
+                }}
+              >
+                ✕
+              </button>
+            </div>
           )}
           {selectedInstance?.status === "running" && selectedInstance.alertsDegraded && (
             // PRD Story 6: say so rather than go quiet. No fallback guesses at the

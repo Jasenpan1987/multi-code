@@ -7,6 +7,7 @@ import {
   searchItems,
   readingLabel,
   saidBy,
+  saidNeedle,
   saidRows,
   searchChord,
   searchWords,
@@ -260,5 +261,21 @@ describe("saidBy and readingLabel", () => {
   it("counts the sessions still being read", () => {
     expect(readingLabel(1)).toBe("Reading 1 session…");
     expect(readingLabel(12)).toBe("Reading 12 sessions…");
+  });
+});
+
+describe("saidNeedle", () => {
+  it("is the start of the line the match is on, as the terminal's rows read", () => {
+    const text = "Summary of the change.\n\n- The **refresh token** is never sent: SameSite=Strict.\n- Fixed.";
+    expect(saidNeedle(text, ["samesite"])).toBe("therefreshtokeni");
+    expect(saidNeedle(text, ["summary"])).toBe("summaryofthechan");
+  });
+
+  it("reads on to the next line when the match's line is too short", () => {
+    expect(saidNeedle("ok\nyes\nThe redis cache is fine", ["yes"])).toBe("therediscacheisf");
+  });
+
+  it("is null when no line is long enough", () => {
+    expect(saidNeedle("ok", ["ok"])).toBeNull();
   });
 });

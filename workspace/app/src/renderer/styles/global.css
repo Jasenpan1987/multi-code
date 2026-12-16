@@ -4814,3 +4814,53 @@ button.secretary-bar-title:hover .secretary-bar-name {
   font-style: italic;
   color: #6c8099;
 }
+
+/* A "Said in a session" match quoted above the terminal (epic session-search). */
+.found-bar {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: #4a3b00;
+  background: #fff6c2;
+  border-bottom: 1px solid #e0c95a;
+}
+
+.found-bar-label {
+  flex: none;
+  font-weight: bold;
+}
+
+.found-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-style: italic;
+}
+
+.found-bar-who {
+  flex: none;
+  opacity: 0.75;
+}
+
+.found-bar-close {
+  flex: none;
+  padding: 0 4px;
+  font-size: 12px;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* The row a search pick landed on, for a moment (TerminalView scrollToSaid). */
+.said-mark {
+  background: rgba(255, 214, 0, 0.28);
+  outline: 1px solid rgba(230, 180, 0, 0.9);
+  pointer-events: none;
+}
