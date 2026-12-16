@@ -87,7 +87,9 @@ once, they read the same contacts and overwrite each other's spawn files. Never 
   and time, kept until they click Got it; epic `session-notes`; never sent to the
   agent or the phone), open (true while its session runs, so the next launch starts
   it again in its own session; cleared by Stop, Remove or the CLI ending by itself,
-  kept through a quit, a crash or a Mac restart; epic `rough-edges`)
+  kept through a quit, a crash or a Mac restart; epic `rough-edges`), lastSelectedAt
+  (when the builder last selected it, for the search box's Recent order; epic
+  `session-search`)
 - `contacts.lock` — held exclusively (`O_EXLOCK`) while Multi-Code runs, so a second
   app on the same userData restores no sessions; the system frees it on exit or a crash
 - `settings.json` — theme, phone-link enabled, Secretary Mode, speech server address,

@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setAlias: (id: string, alias: string) =>
     ipcRenderer.invoke("set-alias", id, alias),
   setNote: (id: string, text: string) => ipcRenderer.invoke("set-note", id, text),
+  markSelected: (id: string) => ipcRenderer.invoke("mark-selected", id),
   takeStartupNotes: () => ipcRenderer.invoke("take-startup-notes"),
   selectDirectory: (startFolder?: string, title?: string) =>
     ipcRenderer.invoke("select-directory", startFolder, title),

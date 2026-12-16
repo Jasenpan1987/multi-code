@@ -21,6 +21,9 @@ export interface SavedContact {
   // Story 5). Set when it starts, any way; cleared by Stop, Remove, or its CLI ending
   // by itself; kept when Multi-Code quits, crashes or the Mac restarts. Absent: not.
   open?: true;
+  // When the builder last selected it (epoch ms), for the search box's Recent order
+  // (epic session-search). Unchecked as read from disk, like `note`.
+  lastSelectedAt?: number;
 }
 
 const STORE_PATH = path.join(app.getPath("userData"), "contacts.json");

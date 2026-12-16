@@ -217,6 +217,9 @@ export interface Instance {
   // sidebar row still named after its folder (epic projects). Absent when there is
   // none yet or it can't be read; never sent to the phone.
   firstMessage?: string;
+  // When the builder last selected it (epoch ms), kept across restarts; absent
+  // until the first time. Orders the search box's Recent list (epic session-search).
+  lastSelectedAt?: number;
 }
 
 export type AlertsDegradedReason = "hooks" | "plugin" | "service";
@@ -445,6 +448,9 @@ export interface ElectronAPI {
   // The contact's note (epic session-notes). Empty or blank text removes it; text
   // past NOTE_MAX_LENGTH is refused. Resolves to the contact, or null when refused.
   setNote: (id: string, text: string) => Promise<Instance | null>;
+  // The builder selected this contact: main saves the time and resolves to it, or
+  // to null for an unknown id (epic session-search).
+  markSelected: (id: string) => Promise<number | null>;
   // The ids of the contacts that had a note when this run of Multi-Code first
   // asked, for the startup bar. Every later call in the same run gets [].
   takeStartupNotes: () => Promise<string[]>;

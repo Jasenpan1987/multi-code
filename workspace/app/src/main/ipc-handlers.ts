@@ -228,6 +228,11 @@ export function registerIpcHandlers() {
 
   ipcMain.handle("take-startup-notes", () => processManager.takeStartupNotes());
 
+  ipcMain.handle("mark-selected", (_event, id: unknown) => {
+    if (typeof id !== "string") return null;
+    return processManager.markSelected(id);
+  });
+
   // Since Electron 43 the picker opens in Downloads unless given a folder, and
   // macOS no longer remembers the last one. So it starts where the New browser does
   // (the folder of the last project picked, kept across restarts), or else beside

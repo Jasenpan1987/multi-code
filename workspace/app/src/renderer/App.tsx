@@ -595,6 +595,23 @@ export function App() {
     if (selectedId) getTerminal(selectedId)?.focus();
   }, [selectedId]);
 
+  // Every change of selection, whatever made it (a row, a key, a jump, a new
+  // session), is when that session was last used: the search box's Recent order
+  // (epic session-search). Main saves it; the time it returns goes on the contact.
+  useEffect(() => {
+    if (!selectedId) return;
+    const id = selectedId;
+    void window.electronAPI
+      .markSelected(id)
+      .then((at) => {
+        if (at === null) return;
+        setInstances((prev) =>
+          prev.map((inst) => (inst.id === id ? { ...inst, lastSelectedAt: at } : inst))
+        );
+      })
+      .catch(() => {});
+  }, [selectedId]);
+
   // "Ask agent" in the diff window: put the reference in the compose box and open
   // it. The diff window stays open — it isn't modal, and the question is usually
   // about what's still on screen.

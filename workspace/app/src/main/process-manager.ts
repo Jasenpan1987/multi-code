@@ -74,6 +74,8 @@ export interface InstanceInfo {
   // The first message of its session, one line, while it is named after its folder
   // (epic projects). Never sent to a phone: remote-host lists only the fields it names.
   firstMessage?: string;
+  // When the builder last selected it (epic session-search), kept across restarts.
+  lastSelectedAt?: number;
 }
 
 /**
@@ -216,6 +218,8 @@ interface ManagedInstance {
   // nobody else's, so it counts as a claim (isSessionClaimedBy) even while the
   // contact is stopped: no other contact in the directory may adopt it.
   ownSessionId?: string;
+  // When the builder last selected it, saved in contacts.json (markSelected).
+  lastSelectedAt?: number;
   // What it is doing right now; see run-state.ts.
   runState: RunStateTracker;
   // Its hooks don't run, so nothing will alert for it. Per process: a restart
@@ -824,6 +828,7 @@ export class ProcessManager {
           cwd: contact.cwd,
           alias: contact.alias,
           ownSessionId: contact.sessionId,
+          lastSelectedAt: validTime(contact.lastSelectedAt),
           status: "stopped",
           startedAt: 0,
           ptyProcess: null,
@@ -918,6 +923,7 @@ export class ProcessManager {
         sessionId: i.ownSessionId,
         note: this.notes.get(i.id),
         open: this.openIds.has(i.id) || undefined,
+        lastSelectedAt: i.lastSelectedAt,
       })
     );
     saveContacts(contacts);
@@ -2064,6 +2070,18 @@ export class ProcessManager {
     return this.toInfo(instance);
   }
 
+  // The builder selected this contact (session-search Story 2): when, for the search
+  // box's Recent order, kept across restarts. A save that fails keeps the time in
+  // memory, and the next save of anything writes it. Nobody else is told: the phone
+  // doesn't show it, and the renderer takes the time this returns.
+  markSelected(id: string): number | null {
+    const instance = this.instances.get(id);
+    if (!instance) return null;
+    instance.lastSelectedAt = Date.now();
+    this.persistQuietly();
+    return instance.lastSelectedAt;
+  }
+
   // For the startup bar, once per run: the contacts with a note at the first ask.
   // A reloaded window asks again and gets nothing, so the bar shows once per start
   // of Multi-Code, not once per window.
@@ -2131,6 +2149,7 @@ export class ProcessManager {
       alertsDegradedReason: instance.ptyProcess ? instance.alertsDegradedReason : undefined,
       startError: instance.startError,
       note: this.notes.get(instance.id),
+      lastSelectedAt: instance.lastSelectedAt,
       // Cached only, like contextUsage: read in listInstances and on activity.
       firstMessage:
         namedAfterFolder(instance) && !instance.homeShown ? instance.firstMessage : undefined,
@@ -2142,6 +2161,11 @@ export class ProcessManager {
 function noteText(text: string): string | null {
   const kept = text.trim();
   return kept.length > NOTE_MAX_LENGTH ? null : kept;
+}
+
+// A time as read from contacts.json: a positive whole number of ms, else none.
+function validTime(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
 // A note as read from contacts.json, kept only if setNote would have kept it.

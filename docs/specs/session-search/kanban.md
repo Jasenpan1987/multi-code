@@ -33,7 +33,7 @@ and finds a session by name, project, worktree, note and first message.
 
 ### T-1601: remember when each session was last selected
 - **Type:** data
-- **Status:** ready
+- **Status:** done
 - **Story:** Story 2
 - **Description:** Add `lastSelectedAt?: number` (epoch ms) to `SavedContact` (`main/store.ts`) and `Instance` (`shared/types.ts`). An IPC call `mark-selected(id)` (preload, `ipc-handlers.ts`, `process-manager.ts`) sets it to now and saves contacts.json. The renderer calls it from `handleSelect` in `App.tsx`, the one place every selection goes through (a click, Cmd+1…9, the unread keys, a jump). Carry it through Duplicate? No: a duplicate is a new contact, never selected yet. Document the field in CLAUDE.md, Data Storage.
 - **Acceptance:** A unit test in `process-manager.*.test.ts` (mock `./store`): marking sets the field, saves, and shows in `listInstances()`; an unknown id does nothing. After a restart the value is still there.
