@@ -1,5 +1,5 @@
-// Compact token counts for the contact list, where the whole figure has to fit
-// beside a project name on one line.
+// Compact token counts for the contact list and the phone's list rows, where the
+// whole figure has to fit beside a name on one line.
 //
 // Follows the shape the CLIs use in their own `/context` output (`17.6k`), so the
 // number reads the same in Multi-Code as it does in the terminal next to it.
@@ -58,4 +58,29 @@ export function contextFillHue(
   if (ratio <= 0.5) return 120;
   if (ratio <= 0.75) return 120 - ((ratio - 0.5) / 0.25) * 75;
   return Math.max(0, 45 - ((ratio - 0.75) / 0.25) * 45);
+}
+
+// The figure a row shows: the percentage when the window is known, else the bare
+// count. The percentage *replaces* the count rather than joining it, and only
+// because of space: showing both ("275k · 27%") pushed the project name down to two
+// characters at the sidebar's width, which defeats the point of a contact list. The
+// exact count and the window are in the sidebar's tooltip either way.
+//
+// Sessions whose window can't be resolved keep the bare count: that is the whole
+// distinction this feature rests on.
+export function contextLabel(inputTokens: number, contextWindow: number | undefined): string {
+  return formatContextPercent(inputTokens, contextWindow) || formatTokens(inputTokens);
+}
+
+// How full the window is, for the figure's weight: high (bold) from 90%. Absent when
+// the window isn't known, so nothing is tinted on a guess.
+export function contextBand(
+  inputTokens: number,
+  contextWindow: number | undefined
+): "low" | "medium" | "high" | undefined {
+  if (!contextWindow || !(contextWindow > 0)) return undefined;
+  const ratio = inputTokens / contextWindow;
+  if (ratio >= 0.9) return "high";
+  if (ratio >= 0.7) return "medium";
+  return "low";
 }

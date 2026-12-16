@@ -210,3 +210,12 @@ export function headerColors(keys: string[], palette = PROJECT_PALETTE): Project
   }
   return out;
 }
+
+/** Each project's colours, keyed by its folder: headerColors over the projects as the
+ *  sidebar lists them, top to bottom (those with a running session, then "Stopped
+ *  projects"). The sidebar draws its headers with these, and the phone its rows'
+ *  project labels, so the two agree. */
+export function colorsByProject(projects: readonly { cwd: string }[]): Map<string, ProjectColors> {
+  const cwds = projects.map((p) => p.cwd);
+  return new Map(headerColors(cwds).map((c, i) => [cwds[i], c]));
+}

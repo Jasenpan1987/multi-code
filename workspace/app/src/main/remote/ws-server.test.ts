@@ -35,6 +35,10 @@ const { REMOTE_PROTOCOL_VERSION } = await import("../../shared/remote-protocol")
 const { extractPromptDetail } = await import("./promptExtract");
 const { permissionDetail, permissionToolCall } = await import("../backends/opencodePrompt");
 const { topicOf } = await import("./push");
+const sharedHelpers = {
+  projectColors: await import("../../shared/projectColors"),
+  formatTokens: await import("../../shared/formatTokens"),
+};
 const { default: webpush } = await import("web-push");
 
 type TranscriptEntry = import("../../shared/remote-protocol").TranscriptEntry;
@@ -2919,5 +2923,89 @@ describe("a push that waits for the brief", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(going.pushes).toEqual([{ at: T0 + 5000, title: "Shop · Needs you", body: "Bash: pnpm test:e2e" }]);
     going.host.dispose();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The list row's project and context figure (mobile-v2 PRD, Story 2 rev. 2026-12-16)
+// ---------------------------------------------------------------------------
+
+describe("the list row's project and context", () => {
+  const { colorsByProject } = sharedHelpers.projectColors;
+  const { contextFillHue } = sharedHelpers.formatTokens;
+
+  function hostWith(pm: FakeProcessManager) {
+    const push = {
+      isRunning: () => true,
+      broadcastInstances: () => {},
+      broadcastPromptState: () => {},
+      broadcastPromptCleared: () => {},
+      broadcastTranscript: () => {},
+      broadcastSecretary: () => {},
+      pushSession: () => {},
+    };
+    return createRemoteHost(pm, push);
+  }
+
+  const W = "/Users/example/code/work";
+  const ADMIN = ["billing", "payroll", "reports", "search", "audit"].map((n) => `${W}/acme-corp-admin-${n}`);
+
+  it("names each session's project without the start five or more projects share", () => {
+    const pm = new FakeProcessManager();
+    ADMIN.forEach((cwd, i) => pm.add({ id: `a${i}`, cwd }));
+    pm.add({ id: "fe", cwd: `${W}/acme-corp-shop-web` });
+    pm.add({ id: "mc", cwd: `${W}/multi-code` });
+    const host = hostWith(pm);
+    const byId = new Map(host.listInstances().map((r) => [r.id, r.project]));
+    expect(byId.get("a0")).toMatchObject({ name: "acme-corp-admin-billing", short: "billing" });
+    // Only "acme-corp-" is shared by five: the shop repo keeps the rest.
+    expect(byId.get("fe")).toMatchObject({ name: "acme-corp-shop-web", short: "shop-web" });
+    expect(byId.get("mc")).toMatchObject({ name: "multi-code", short: "multi-code" });
+    expect(byId.get("mc")?.worktree).toBeUndefined();
+    host.dispose();
+  });
+
+  it("gives a worktree's session its main folder's project, marked as a worktree", () => {
+    const pm = new FakeProcessManager();
+    pm.add({ id: "main", cwd: `${W}/shop` });
+    pm.add({ id: "wt", cwd: `${W}/shop-fix`, projectCwd: `${W}/shop` });
+    const host = hostWith(pm);
+    const byId = new Map(host.listInstances().map((r) => [r.id, r.project]));
+    expect(byId.get("wt")).toMatchObject({ name: "shop", short: "shop", worktree: true });
+    expect(byId.get("wt")?.bar).toBe(byId.get("main")?.bar);
+    host.dispose();
+  });
+
+  it("colours each project as the sidebar does: live with a session running, muted without", () => {
+    const pm = new FakeProcessManager();
+    // Stored order, as the sidebar lists it: running projects first, then stopped ones.
+    pm.add({ id: "s1", cwd: `${W}/old`, status: "stopped" });
+    pm.add({ id: "r1", cwd: `${W}/shop` });
+    pm.add({ id: "r2", cwd: `${W}/blog` });
+    pm.add({ id: "s2", cwd: `${W}/blog`, status: "stopped" });
+    const host = hostWith(pm);
+    const colors = colorsByProject([`${W}/shop`, `${W}/blog`, `${W}/old`].map((cwd) => ({ cwd })));
+    const byId = new Map(host.listInstances().map((r) => [r.id, r.project]));
+    expect(byId.get("r1")).toMatchObject({ bar: colors.get(`${W}/shop`)!.live.bar, text: colors.get(`${W}/shop`)!.live.text });
+    // A stopped session of a running project is drawn in the project's live colours.
+    expect(byId.get("s2")).toMatchObject({ bar: colors.get(`${W}/blog`)!.live.bar });
+    expect(byId.get("s1")).toMatchObject({ bar: colors.get(`${W}/old`)!.dead.bar, text: colors.get(`${W}/old`)!.dead.text });
+    host.dispose();
+  });
+
+  it("carries the context figure as the sidebar shows it", () => {
+    const pm = new FakeProcessManager();
+    pm.add({ id: "full", contextUsage: { inputTokens: 920_000, contextWindow: 1_000_000, updatedAt: 1 } });
+    pm.add({ id: "half", contextUsage: { inputTokens: 420_000, contextWindow: 1_000_000, updatedAt: 1 } });
+    pm.add({ id: "unknown", contextUsage: { inputTokens: 275_000, updatedAt: 1 } });
+    pm.add({ id: "none" });
+    const host = hostWith(pm);
+    const byId = new Map(host.listInstances().map((r) => [r.id, r.context]));
+    expect(byId.get("full")).toEqual({ label: "92%", hue: contextFillHue(920_000, 1_000_000), high: true });
+    expect(byId.get("half")).toEqual({ label: "42%", hue: 120 });
+    // No window: the bare count, and no colour that would pretend to know.
+    expect(byId.get("unknown")).toEqual({ label: "275k" });
+    expect(byId.get("none")).toBeUndefined();
+    host.dispose();
   });
 });

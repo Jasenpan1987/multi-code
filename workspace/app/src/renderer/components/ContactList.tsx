@@ -6,12 +6,12 @@ import { RenameSessionDialog } from "./RenameSessionDialog";
 import { DuplicateDialog } from "./DuplicateDialog";
 import type { DuplicateChoice } from "./duplicateOptions";
 import { vsCodeErrorMessage } from "./QuickActionsSection";
-import { contextFillHue, formatContextPercent, formatTokens } from "../../shared/formatTokens";
+import { contextBand, contextFillHue, contextLabel } from "../../shared/formatTokens";
 import { dropIntent, inPreviewOrder, slotMove } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 import { swallowHeldKeyRepeats } from "./dropFlow";
-import { headerColors, type ProjectColors } from "../../shared/projectColors";
+import { colorsByProject } from "../../shared/projectColors";
 import {
   foldAllOthers,
   headerTitle,
@@ -77,27 +77,6 @@ function isCut(name: HTMLElement): boolean {
   return [name, ...name.querySelectorAll<HTMLElement>("span")].some(
     (el) => el.scrollWidth > el.clientWidth
   );
-}
-
-// The percentage *replaces* the count rather than joining it, and only because of
-// space: showing both ("275k · 27%") pushed the project name down to two characters
-// at the current sidebar width, which defeats the point of a contact list. The exact
-// count and the window are in the tooltip either way.
-//
-// Sessions whose window can't be resolved keep the bare count — that is the whole
-// distinction this feature rests on.
-function contextLabel(usage: ContextUsage): string {
-  const percent = formatContextPercent(usage.inputTokens, usage.contextWindow);
-  return percent || formatTokens(usage.inputTokens);
-}
-
-// Absent when the window isn't known, so nothing is tinted on a guess.
-function fillBand(usage: ContextUsage): string | undefined {
-  if (!usage.contextWindow) return undefined;
-  const ratio = usage.inputTokens / usage.contextWindow;
-  if (ratio >= 0.9) return "high";
-  if (ratio >= 0.7) return "medium";
-  return "low";
 }
 
 // The note mark's tooltip: when, and the start of the note.
@@ -432,10 +411,8 @@ export function ContactList({
   const groupAt = (cwd: string) =>
     [...grouped.running, ...grouped.stopped].find((g) => g.cwd === cwd);
   // Each header's colour, top to bottom: its folder's own, or the next where it would
-  // match the header above (projectColors).
-  const colorOf = new Map<string, ProjectColors>(
-    headerColors(headerCwds).map((c, i) => [headerCwds[i], c])
-  );
+  // match the header above (projectColors). The phone's rows use the same.
+  const colorOf = colorsByProject([...grouped.running, ...grouped.stopped]);
 
   const openMenu = (menu: Menu, withNewSessions: boolean) => {
     setNameTip(null);
@@ -659,7 +636,7 @@ export function ContactList({
             title={contextTitle(inst.contextUsage)}
             // Only present when the window size is known, so the row can be
             // tinted by fullness without pretending to know it otherwise.
-            data-fill={fillBand(inst.contextUsage)}
+            data-fill={contextBand(inst.contextUsage.inputTokens, inst.contextUsage.contextWindow)}
             style={
               {
                 "--fill-hue": contextFillHue(
@@ -669,7 +646,7 @@ export function ContactList({
               } as React.CSSProperties
             }
           >
-            {contextLabel(inst.contextUsage)}
+            {contextLabel(inst.contextUsage.inputTokens, inst.contextUsage.contextWindow)}
           </span>
         )}
         {unreadCounts.has(inst.id) && (

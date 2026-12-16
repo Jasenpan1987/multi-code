@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { contextFillHue, formatContextPercent, formatTokens } from "./formatTokens";
+import {
+  contextBand,
+  contextFillHue,
+  contextLabel,
+  formatContextPercent,
+  formatTokens,
+} from "./formatTokens";
 
 describe("formatTokens", () => {
   it("shows small counts exactly", () => {
@@ -109,5 +115,32 @@ describe("contextFillHue", () => {
     expect(contextFillHue(500_000, undefined)).toBeUndefined();
     expect(contextFillHue(500_000, 0)).toBeUndefined();
     expect(contextFillHue(NaN, 1_000_000)).toBeUndefined();
+  });
+});
+
+describe("contextLabel", () => {
+  it("is the percentage when the window is known", () => {
+    expect(contextLabel(275_000, 1_000_000)).toBe("28%");
+    expect(contextLabel(22_300, 1_000_000)).toBe("2.2%");
+  });
+
+  it("is the bare token count when it isn't", () => {
+    expect(contextLabel(275_000, undefined)).toBe("275k");
+    expect(contextLabel(9_900, 0)).toBe("9.9k");
+  });
+});
+
+describe("contextBand", () => {
+  it("is low below 70%, medium from 70% and high from 90%", () => {
+    expect(contextBand(690_000, 1_000_000)).toBe("low");
+    expect(contextBand(700_000, 1_000_000)).toBe("medium");
+    expect(contextBand(899_999, 1_000_000)).toBe("medium");
+    expect(contextBand(900_000, 1_000_000)).toBe("high");
+    expect(contextBand(2_260_000, 1_000_000)).toBe("high");
+  });
+
+  it("is absent when the window isn't known", () => {
+    expect(contextBand(900_000, undefined)).toBeUndefined();
+    expect(contextBand(900_000, 0)).toBeUndefined();
   });
 });

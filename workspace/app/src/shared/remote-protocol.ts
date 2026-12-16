@@ -274,6 +274,38 @@ export interface RemoteInstance {
   // the question); working → the tool it is on; finished → the first sentence of
   // its conclusion; idle → the last thing it said.
   preview?: string;
+  // The project it is in, as the desktop sidebar groups it, for a label on the row:
+  // the builder renames most sessions, so the name alone doesn't say which project
+  // (Story 2 rev. 2026-12-16). Absent from a Mac older than 0.12.2.
+  project?: RemoteProject;
+  // How full its context window is, as the sidebar shows it. Absent while unknown.
+  context?: RemoteContext;
+}
+
+export interface RemoteProject {
+  // The project's folder name: its own, or its repository's main folder's for a
+  // session in a linked worktree.
+  name: string;
+  // `name` less the start that five or more of the listed projects share
+  // ("acme-corp-admin-billing" → "billing"), which is what tells them apart.
+  short: string;
+  // The session runs in a linked worktree of the project.
+  worktree?: true;
+  // The project's colours on the sidebar, as CSS colours: the label's background and
+  // its text. The live ones while one of its sessions runs, else the muted ones of
+  // "Stopped projects".
+  bar: string;
+  text: string;
+}
+
+export interface RemoteContext {
+  // "42%", or the bare token count ("275k") when the window size isn't known.
+  label: string;
+  // The figure's colour as an HSL hue, 120 (green, up to half full) to 0 (red, full).
+  // Only when the window is known.
+  hue?: number;
+  // 90% or more: drawn bold.
+  high?: true;
 }
 
 export interface InstancesFrame {

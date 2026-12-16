@@ -32,6 +32,8 @@ const backendState: {
   sessionIdSends: [string, string][];
   // Every `instance-context-usage`, as [instance, tokens or null].
   contextSends: [string, number | null][];
+  // How many times the paired phones were sent the list.
+  phoneLists: number;
   // What the spawn's attention was handed, to speak as the agent.
   attention: {
     onActivity: (type: string) => void;
@@ -44,6 +46,7 @@ const backendState: {
   liveCalls: [],
   sessionIdSends: [],
   contextSends: [],
+  phoneLists: 0,
   attention: null,
   usage: null,
 };
@@ -82,7 +85,9 @@ vi.mock("electron", () => ({
 vi.mock("./remote/ws-server", () => ({
   remoteServer: {
     broadcastExit: () => {},
-    broadcastInstances: () => {},
+    broadcastInstances: () => {
+      backendState.phoneLists += 1;
+    },
     broadcastOutput: () => {},
     isReading: () => false,
   },
@@ -161,6 +166,7 @@ beforeEach(() => {
   backendState.liveCalls = [];
   backendState.sessionIdSends = [];
   backendState.contextSends = [];
+  backendState.phoneLists = 0;
   backendState.attention = null;
   backendState.usage = null;
   cb.sessionFound = null;
@@ -365,6 +371,18 @@ describe("the context figure", () => {
     vi.advanceTimersByTime(1000);
     expect(backendState.contextSends).toEqual([[instanceId, 6_001]]);
     expect(figure()).toBe(6_001);
+  });
+
+  it("a figure read again after the finish reaches the phones too", () => {
+    let tokens = 26_375;
+    backendState.usage = () => ({ inputTokens: tokens, updatedAt: 1 });
+    vi.advanceTimersByTime(30_000);
+    figure();
+    backendState.attention!.onActivity("waiting");
+    const before = backendState.phoneLists;
+    tokens = 6_001;
+    vi.advanceTimersByTime(1000);
+    expect(backendState.phoneLists).toBe(before + 1);
   });
 
   it("gives up reading again after the last delay", () => {

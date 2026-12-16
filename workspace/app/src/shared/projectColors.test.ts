@@ -7,6 +7,7 @@ import {
   PROJECT_PALETTE,
   SIDEBAR_BACKGROUNDS,
   colorDistance,
+  colorsByProject,
   contrast,
   headerColors,
   hueDistance,
@@ -111,5 +112,18 @@ describe("headerColors", () => {
   it("never gives two adjacent headers one colour", () => {
     const colors = headerColors(folders);
     for (let i = 1; i < colors.length; i++) expect(colors[i]).not.toBe(colors[i - 1]);
+  });
+});
+
+describe("colorsByProject", () => {
+  it("keys each project's colours by its folder, as headerColors gives them top to bottom", () => {
+    const cwds = ["/Users/example/code/shop", "/Users/example/code/blog", "/Users/example/code/notes"];
+    const byProject = colorsByProject(cwds.map((cwd) => ({ cwd })));
+    expect([...byProject.keys()]).toEqual(cwds);
+    expect([...byProject.values()]).toEqual(headerColors(cwds));
+  });
+
+  it("is empty for no projects", () => {
+    expect(colorsByProject([]).size).toBe(0);
   });
 });

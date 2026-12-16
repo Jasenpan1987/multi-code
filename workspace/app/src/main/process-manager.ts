@@ -1915,7 +1915,7 @@ export class ProcessManager {
   }
 
   // A figure that changed outside a turn, which the renderer would otherwise only
-  // pick up at its next poll.
+  // pick up at its next poll, and a paired phone at the next change of its list.
   private sendContextUsage(instance: ManagedInstance) {
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send(
@@ -1924,6 +1924,7 @@ export class ProcessManager {
         instance.contextUsage ?? null
       );
     }
+    remoteServer.broadcastInstances();
   }
 
   // The first message of the session the contact shows (epic projects, Story B2), for

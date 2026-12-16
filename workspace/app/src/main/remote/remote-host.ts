@@ -38,11 +38,16 @@ import {
 import { replyConclusion } from "../../shared/replyStart";
 import { briefSentence } from "../../shared/briefSentence";
 import { aliveFirst } from "../../shared/reorder";
+import { EMPTY_FOLD, projectGroups, sharedPrefixLengths } from "../../shared/projectGroups";
+import { colorsByProject } from "../../shared/projectColors";
+import { contextBand, contextFillHue, contextLabel } from "../../shared/formatTokens";
 import type {
   RemoteChoice,
+  RemoteContext,
   RemoteDialog,
   RemoteEffectOption,
   RemoteInstance,
+  RemoteProject,
   RemoteSessionState,
   TranscriptEntry,
 } from "../../shared/remote-protocol";
@@ -138,6 +143,50 @@ const refuse = (reason: Extract<HostAck, { ok: false }>["reason"], message: stri
 });
 
 const OK: HostAck = { ok: true };
+
+// Each session's project label (mobile-v2 PRD, Story 2 rev. 2026-12-16), from the
+// stored list as the sidebar groups it: the same projects, in the same order, so the
+// same colours. Keyed by session id.
+function projectsOf(infos: readonly InstanceInfo[]): Map<string, RemoteProject> {
+  const grouped = projectGroups(infos, new Map(), EMPTY_FOLD, null);
+  const groups = [...grouped.running, ...grouped.stopped];
+  const colors = colorsByProject(groups);
+  // The New dialog's rule (five or more), not the sidebar's two: the phone drops the
+  // shared start instead of greying it, and where only a few projects share a start
+  // ("shop-web", "shop-api"), the start is part of what tells them apart.
+  const shared = sharedPrefixLengths(groups.map((g) => g.name));
+  const live = new Set(grouped.running.map((g) => g.cwd));
+  const out = new Map<string, RemoteProject>();
+  for (const g of groups) {
+    const look = colors.get(g.cwd)?.[live.has(g.cwd) ? "live" : "dead"];
+    if (!look) continue;
+    const short = g.name.slice(shared.get(g.name) ?? 0);
+    for (const session of g.sessions) {
+      out.set(session.id, {
+        name: g.name,
+        short,
+        ...(session.projectCwd ? { worktree: true as const } : {}),
+        bar: look.bar,
+        text: look.text,
+      });
+    }
+  }
+  return out;
+}
+
+// The context figure as the sidebar draws it: its label, hue and weight.
+function contextOf(info: InstanceInfo): RemoteContext | undefined {
+  const usage = info.contextUsage;
+  if (!usage) return undefined;
+  const label = contextLabel(usage.inputTokens, usage.contextWindow);
+  if (!label) return undefined;
+  const hue = contextFillHue(usage.inputTokens, usage.contextWindow);
+  const high = contextBand(usage.inputTokens, usage.contextWindow) === "high";
+  return { label, ...(hue !== undefined ? { hue } : {}), ...(high ? { high: true as const } : {}) };
+}
+
+const withProject = (project: RemoteProject | undefined) => (project ? { project } : {});
+const withContext = (context: RemoteContext | undefined) => (context ? { context } : {});
 
 export function createRemoteHost(
   pm: HostProcessManager,
@@ -371,7 +420,9 @@ export function createRemoteHost(
     listInstances(): RemoteInstance[] {
       // In the desktop list's order, so each group on the phone has running
       // sessions above stopped ones too.
-      const infos = aliveFirst(pm.listInstances());
+      const stored = pm.listInstances();
+      const infos = aliveFirst(stored);
+      const projects = projectsOf(stored);
       const ids = new Set(infos.map((i) => i.id));
       for (const map of [lines, linesSession, seen, stopping, listed, fresh, freshEvents, restatements]) {
         for (const id of map.keys()) if (!ids.has(id)) map.delete(id);
@@ -409,6 +460,8 @@ export function createRemoteHost(
           state,
           ...(since !== undefined ? { since } : {}),
           ...(preview ? { preview } : {}),
+          ...withProject(projects.get(info.id)),
+          ...withContext(contextOf(info)),
         };
       });
     },
