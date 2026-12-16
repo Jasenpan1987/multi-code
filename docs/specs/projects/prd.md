@@ -232,7 +232,7 @@ and each project's sessions sit together.
 - Searching several folders at once, or the whole disk (v1 of the mock did this; the builder chose a browser).
 - Listing folders from Claude Code's or OpenCode's own history.
 - Places or favorites in the browser; sort by name (G-1204).
-- Renaming a project header (G-1202); grouping on the phone app.
+- Renaming a project header (G-1202); grouping on the phone app (its rows name their project instead: mobile-v2 PRD v1.2, Story 2).
 - Snooze (dropped by the builder, 2026-12-01).
 - The cache-expiry hint, dev-server list, worktree in Duplicate and ⌘K search from the same research: no decision yet.
 - Showing git branches or other git details in the browser.

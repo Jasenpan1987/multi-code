@@ -5,8 +5,10 @@
 
 import type {
   RemoteChoice,
+  RemoteContext,
   RemoteDialog,
   RemoteInstance,
+  RemoteProject,
   RemoteSessionState,
   TranscriptEntry,
 } from "../../src/shared/remote-protocol";
@@ -39,6 +41,8 @@ export interface OpenDialog {
 
 export interface Session {
   info: Pick<RemoteInstance, "id" | "name" | "cwd" | "backend" | "status">;
+  // The context window's fill, for the row's figure (with `labels`).
+  usage?: { inputTokens: number; contextWindow?: number };
   // Starts every entry id: new with each reset, so a phone never carries state
   // kept for an entry of one scenario over to a different one with the same number.
   idPrefix: string;
@@ -79,6 +83,15 @@ export class World {
   private timer: ReturnType<typeof setInterval> | null = null;
   // Told which sessions changed; `reset` when the whole world was replaced.
   onChange: (ids: string[], reset: boolean) => void = () => {};
+  // The desktop's own row labels (remote-host.ts, compiled), set by main.ts: each
+  // row's project and context figure as the Mac sends them. Without them the rows
+  // carry neither, as from an older Mac.
+  labels: {
+    projectsOf: (infos: readonly Session["info"][]) => Map<string, RemoteProject>;
+    contextOf: (info: { contextUsage?: { inputTokens: number; contextWindow?: number; updatedAt: number } }) =>
+      | RemoteContext
+      | undefined;
+  } | null = null;
 
   constructor(scenario: ScenarioName = "home", live = true) {
     this.reset(scenario, live);
@@ -121,12 +134,19 @@ export class World {
   }
 
   list(): RemoteInstance[] {
-    return this.sessions.map((s) => ({
-      ...s.info,
-      state: s.state,
-      since: s.since,
-      preview: s.preview ?? previewOf(s),
-    }));
+    const projects = this.labels?.projectsOf(this.sessions.map((s) => s.info));
+    return this.sessions.map((s) => {
+      const project = projects?.get(s.info.id);
+      const context = s.usage && this.labels?.contextOf({ contextUsage: { ...s.usage, updatedAt: 0 } });
+      return {
+        ...s.info,
+        state: s.state,
+        since: s.since,
+        preview: s.preview ?? previewOf(s),
+        ...(project ? { project } : {}),
+        ...(context ? { context } : {}),
+      };
+    });
   }
 
   has(id: string): boolean {

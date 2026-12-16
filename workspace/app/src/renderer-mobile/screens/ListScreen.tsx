@@ -4,7 +4,12 @@
 // top bar, the Secretary Mode switch and, while it is on, the secretary's bar (epic
 // secretary-bar).
 
-import type { RemoteInstance, RemoteSessionState } from "../../shared/remote-protocol";
+import type {
+  RemoteContext,
+  RemoteInstance,
+  RemoteProject,
+  RemoteSessionState,
+} from "../../shared/remote-protocol";
 import { ConnectionBadge, ConnectionBanner } from "../components/Connection";
 import { SecretaryBar, SecretarySwitch } from "../components/SecretaryBar";
 import { duration, shortAge, useNow } from "../format";
@@ -61,7 +66,8 @@ export function ListScreen() {
   );
 }
 
-function Row({ instance }: { instance: RemoteInstance }) {
+// Exported for its tests.
+export function Row({ instance }: { instance: RemoteInstance }) {
   const { state } = instance;
   const opencode = instance.backend === "opencode";
   // What waits for the builder reads as unread (mockup 1A's bold rows).
@@ -81,15 +87,47 @@ function Row({ instance }: { instance: RemoteInstance }) {
           {state === "needs-you" && <span className="pill need">Needs you</span>}
           {state === "working" && <span className="dot blue pulse" aria-label="Working" />}
           {state === "finished" && <span className="dot green" aria-label="Finished" />}
+          {instance.context && <Context context={instance.context} />}
           {instance.since !== undefined && <Age working={state === "working"} since={instance.since} />}
         </span>
-        {instance.preview && (
-          <span className="prev">
-            <Preview text={instance.preview} state={state} />
+        {(instance.project || instance.preview) && (
+          <span className="line2">
+            {instance.project && <ProjectLabel project={instance.project} />}
+            {instance.preview && (
+              <span className="prev">
+                <Preview text={instance.preview} state={state} />
+              </span>
+            )}
           </span>
         )}
       </span>
     </button>
+  );
+}
+
+// The project the session is in, in its colours on the Mac's sidebar: the builder
+// renames most sessions, so the name alone doesn't say which project (Story 2 rev.
+// 2026-12-16). The full folder name is in the title.
+function ProjectLabel({ project }: { project: RemoteProject }) {
+  return (
+    <span className="proj" style={{ background: project.bar, color: project.text }} title={project.name}>
+      {project.worktree ? `${project.short} ⑂` : project.short}
+    </span>
+  );
+}
+
+// How full the context window is, as the sidebar shows it: tinted green to red only
+// when the window is known, bold from 90%.
+function Context({ context }: { context: RemoteContext }) {
+  if (context.hue === undefined) return <span className="ctx">{context.label}</span>;
+  return (
+    <span
+      className={context.high ? "ctx high" : "ctx"}
+      data-fill=""
+      style={{ "--fill-hue": context.hue } as React.CSSProperties}
+    >
+      {context.label}
+    </span>
   );
 }
 

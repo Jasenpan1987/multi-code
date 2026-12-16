@@ -400,6 +400,17 @@ function multiCode(scenario: ScenarioName, now: number): ScriptedSession {
   });
 }
 
+// How full each session's context window is (Session.usage). docs-site's window is
+// unknown, so its row shows the bare count.
+const USAGE: Record<string, Session["usage"]> = {
+  "data-pipeline": { inputTokens: 920_000, contextWindow: 1_000_000 },
+  "infra-terraform": { inputTokens: 142_000, contextWindow: 200_000 },
+  "customer-portal": { inputTokens: 420_000, contextWindow: 1_000_000 },
+  "docs-site": { inputTokens: 275_000 },
+  "multi-code": { inputTokens: 64_000, contextWindow: 1_000_000 },
+  "multi-code-review": { inputTokens: 310_000, contextWindow: 1_000_000 },
+};
+
 export function buildScenario(scenario: ScenarioName, now: number): ScriptedSession[] {
   if (scenario === "empty") return [];
   const ago = (seconds: number) => now - seconds * 1000;
@@ -552,5 +563,8 @@ export function buildScenario(scenario: ScenarioName, now: number): ScriptedSess
     review.entries
   );
 
-  return [multiCode(scenario, now), dataPipeline, customerPortal, infraTerraform, docsSite, multiCodeReview];
+  const sessions = [multiCode(scenario, now), dataPipeline, customerPortal, infraTerraform, docsSite, multiCodeReview];
+  // Each row's context figure: full, three quarters, half, an unknown window, nearly empty.
+  for (const s of sessions) s.usage = USAGE[s.info.id];
+  return sessions;
 }

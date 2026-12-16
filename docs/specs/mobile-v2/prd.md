@@ -1,7 +1,7 @@
 # PRD: Mobile v2
 
-**Version:** 1.1
-**Last Updated:** 2026-10-30
+**Version:** 1.2
+**Last Updated:** 2026-12-16
 **Status:** released in 0.10.0 (2026-10-30); approved by the builder 2026-10-29 ("第一个我选方案A 其他的都很好 你先做吧")
 **Owner:** Jasen
 **Replaces:** `docs/specs/phone-link/prd.md` v1.1
@@ -84,6 +84,14 @@ PRD and a mockup differ, this PRD wins.
 - [ ] Reading is shared: a session read at the desk stops being Finished on the phone,
       and one opened on the phone stops being unread on the desk (red dot, Dock count).
       (v1.1)
+- [ ] Each row names its project, as a label before its line in the project's colours on
+      the desktop sidebar: the builder renames most sessions, so the name alone doesn't say
+      which project it is in. A session in a linked worktree shows its main folder's
+      project, marked ⑂. The start that five or more of the listed projects share is
+      left out ("acme-corp-admin-billing" reads "billing"). (v1.2)
+- [ ] Each row shows how full its context window is, before the age, as the sidebar does:
+      a percentage tinted green to red, bold from 90%; the bare token count when the
+      window size isn't known. (v1.2)
 
 ### Story 3: Read a session
 
@@ -288,6 +296,10 @@ during the work:
 
 ## Changelog
 
+- v1.2 (2026-12-16): Each list row names its project and shows its context figure
+  (Story 2). Agreed with the builder on a clickable mock
+  (`.omt/probes/phone-project-label/mock.html`). Two optional fields on
+  `RemoteInstance`; protocol v3 stays.
 - v1.1 (2026-10-30): Released in 0.10.0. Added the criteria the builder's iPhone test
   turned up: shared reading (Story 2, G-304, G-321), slash commands and a new session
   (Story 3, G-322, G-323), the chat above the keyboard (Story 4, G-324).

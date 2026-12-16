@@ -53,13 +53,52 @@
   flex: none;
 }
 
+/* How full the context window is, before the age (Story 2 rev. 2026-12-16): the
+   sidebar's hues, green to red, at a lightness that reads on the dark list; the
+   sidebar's own formula on the light one. */
+.srow .ctx {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.srow .ctx[data-fill] { color: hsl(var(--fill-hue) 70% 62%); }
+.srow .ctx.high { font-weight: 700; }
+@media (prefers-color-scheme: light) {
+  .srow .ctx[data-fill] { color: hsl(var(--fill-hue) 85% calc(40% - var(--fill-hue) * 0.0833%)); }
+}
+
+/* The project label, then the line. */
+.srow .line2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+/* In the project's sidebar colours, given inline. Never more than about half the row,
+   so the line always shows. */
+.srow .proj {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .srow .prev {
   font-size: 13.5px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 2px;
+  min-width: 0;
 }
 .srow .prev code {
   font-size: 12.5px;

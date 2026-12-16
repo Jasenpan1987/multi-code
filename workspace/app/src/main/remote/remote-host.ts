@@ -38,7 +38,7 @@ import {
 import { replyConclusion } from "../../shared/replyStart";
 import { briefSentence } from "../../shared/briefSentence";
 import { aliveFirst } from "../../shared/reorder";
-import { EMPTY_FOLD, projectGroups, sharedPrefixLengths } from "../../shared/projectGroups";
+import { EMPTY_FOLD, projectGroups, sharedPrefixLengths, type GroupInput } from "../../shared/projectGroups";
 import { colorsByProject } from "../../shared/projectColors";
 import { contextBand, contextFillHue, contextLabel } from "../../shared/formatTokens";
 import type {
@@ -146,8 +146,8 @@ const OK: HostAck = { ok: true };
 
 // Each session's project label (mobile-v2 PRD, Story 2 rev. 2026-12-16), from the
 // stored list as the sidebar groups it: the same projects, in the same order, so the
-// same colours. Keyed by session id.
-function projectsOf(infos: readonly InstanceInfo[]): Map<string, RemoteProject> {
+// same colours. Keyed by session id. Exported for the phone harness.
+export function projectsOf(infos: readonly GroupInput[]): Map<string, RemoteProject> {
   const grouped = projectGroups(infos, new Map(), EMPTY_FOLD, null);
   const groups = [...grouped.running, ...grouped.stopped];
   const colors = colorsByProject(groups);
@@ -174,8 +174,9 @@ function projectsOf(infos: readonly InstanceInfo[]): Map<string, RemoteProject> 
   return out;
 }
 
-// The context figure as the sidebar draws it: its label, hue and weight.
-function contextOf(info: InstanceInfo): RemoteContext | undefined {
+// The context figure as the sidebar draws it: its label, hue and weight. Exported for
+// the phone harness.
+export function contextOf(info: Pick<InstanceInfo, "contextUsage">): RemoteContext | undefined {
   const usage = info.contextUsage;
   if (!usage) return undefined;
   const label = contextLabel(usage.inputTokens, usage.contextWindow);

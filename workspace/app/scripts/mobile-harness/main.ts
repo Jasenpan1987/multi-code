@@ -62,7 +62,10 @@ async function main() {
   const { checkChoice } = require(dist("main/secretary/dialog.js")) as typeof import("../../src/main/secretary/dialog");
   const { phoneAudio } = require(dist("main/secretary/phoneAudio.js")) as typeof import("../../src/main/secretary/phoneAudio");
 
+  const { projectsOf, contextOf } = require(dist("main/remote/remote-host.js")) as typeof import("../../src/main/remote/remote-host");
+
   const world = new World(scenario, !process.argv.includes("--paused"));
+  world.labels = { projectsOf, contextOf };
   const secretary = new HarnessSecretary(world, process.argv.includes("--secretary"));
   const bridge = attach(remoteServer, world, checkChoice, {
     hostName: option("host-name") ?? "MacBook Air",
