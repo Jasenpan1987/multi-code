@@ -44,7 +44,7 @@ and finds a session by name, project, worktree, note and first message.
 
 ### T-1604: session matching and order (pure functions)
 - **Type:** feature
-- **Status:** ready
+- **Status:** done
 - **Story:** Story 2, Story 3
 - **Description:** A new `renderer/components/sessionSearch.ts` with tests. (1) `emptyList(instances, unread, selectedId)`: "Waiting for you" (unread > 0, not the one on screen), then "Recent" by `lastSelectedAt` newest first, never-selected after in sidebar order, the one on screen last with an "on screen" flag. (2) `matchSessions(query, items)`: split on spaces, ignore case; every word must appear in one of the fields name (as the sidebar shows it), project (as its header shows it), worktree, note text, first message; score per word 3 at a field's start, 2 at a word's start, 1 anywhere, summed; ties by `lastSelectedAt`. Each result says which field to show on a second line when the match is not in the name or project, and the highlight ranges per field. (3) `snippet(text, words)`: the text from a word's start a little before the first match, as the mock does.
 - **Acceptance:** Vitest cases from the mock's data: `inv`, `web`, `税`, `dark`, `ocr`, two words in two fields, nothing typed, ordering ties, a Chinese match.
