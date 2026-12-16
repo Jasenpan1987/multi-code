@@ -5,6 +5,7 @@
 import { projectName, projectOf } from "../../shared/projectGroups";
 import { firstLine } from "./sessionNotes";
 import { NEW_SESSION, memberRowName, namedAfterFolder, worktreeTag } from "./projectRows";
+import type { BackendName, SaidHit } from "../../shared/types";
 
 /** One session as the box searches and draws it. */
 export interface SearchItem {
@@ -264,4 +265,41 @@ export function searchChord(
   if (e.repeat) return "none";
   if (boxOpen) return "close";
   return otherDialogOpen ? "none" : "open";
+}
+
+/** The minimum typed (all words together) before "Said in a session" is asked. */
+export const SAID_MIN_CHARS = 2;
+
+/** One "Said in a session" row: a session and the newest message that matched. */
+export interface SaidRow {
+  item: SearchItem;
+  hit: SaidHit;
+}
+
+/**
+ * The "Said in a session" rows (Story 4): one per session main found, except those
+ * listed under "Sessions" already, most recently selected first. A hit for a session
+ * no longer in the list is left out.
+ */
+export function saidRows(
+  hits: readonly SaidHit[],
+  items: readonly SearchItem[],
+  listed: ReadonlySet<string>
+): SaidRow[] {
+  const hitOf = new Map(hits.map((h) => [h.instanceId, h]));
+  return byRecent(items).flatMap((item) => {
+    const hit = hitOf.get(item.id);
+    return hit && !listed.has(item.id) ? [{ item, hit }] : [];
+  });
+}
+
+/** Who said it, as the row names them. */
+export function saidBy(who: SaidHit["who"], backend: BackendName): string {
+  if (who === "you") return "You";
+  return backend === "opencode" ? "OpenCode" : "Claude";
+}
+
+/** "Reading N sessions…" while main hasn't read them all yet. */
+export function readingLabel(count: number): string {
+  return `Reading ${count} ${count === 1 ? "session" : "sessions"}…`;
 }

@@ -93,7 +93,7 @@ lands on the line or quotes it.
 
 ### T-1606: "Said in a session" in the box
 - **Type:** feature
-- **Status:** backlog
+- **Status:** done
 - **Story:** Story 3 (first message), Story 4
 - **Description:** In `SessionSearch.tsx`, from two typed characters, call `search-said` and show the section under "Sessions": one row per session not already listed above, with name, project label, "You" / "Claude" / "OpenCode", the snippet with the match highlighted, "+N more"; rows by `lastSelectedAt`. "Reading N sessions…" while the index is still reading. Use the index's first prompt for the "First message" field of Story 3 for every session (today `firstMessage` is read only for rows named after their folder). Drop answers that arrive after a newer key.
 - **Acceptance:** Component tests with a stubbed `search-said`. In a dev build with fake sessions: a word from a reply finds its session; a session already listed above is not repeated.
@@ -138,3 +138,4 @@ lands on the line or quotes it.
 - 2026-12-16: T-1601 done. T-1604 done (the module is `searchMatch.ts`: `sessionSearch.ts` and `SessionSearch.tsx` differ only in case). T-1605 done with ⌘F instead of ⌘K (PRD v1.1, G-1409); its dev-build check found the last-selected time lost when a start or restart rebuilt the instance, fixed with a test. No DOM test library in the project, so the box's keys and clicks were checked over CDP.
 - 2026-12-17: T-1602 done. The index is `main/session-text.ts`; each backend reads through a new `Backend.readMessagesFrom` (Claude by byte offset, OpenCode by `seq`, its last row read again). Measured over the builder's 38 sidebar sessions, read-only: the first full read 0.2 to 0.4 s, the longest main-process stall 10 ms (1 MB chunks), a second refresh 7 ms, a search under 1 ms.
 - 2026-12-17: T-1603 done: `ProcessManager.searchSaid`, IPC `search-said`; the index reads every session 5 s after the launch's restore, and each search reads what is new for up to 150 ms. Its dev-build check moves to T-1606, which has the UI to drive it.
+- 2026-12-17: T-1606 done. Checked in a dev build with fake Claude transcripts: hits by a reply and by a prompt, a stopped session, the first message of a renamed row from main, no session listed twice, a message written while the app runs found at the next open (T-1603's check). "Reading N sessions…" is covered by tests only.

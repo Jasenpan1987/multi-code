@@ -5,6 +5,9 @@ import {
   matchScore,
   matchSessions,
   searchItems,
+  readingLabel,
+  saidBy,
+  saidRows,
   searchChord,
   searchWords,
   shownText,
@@ -234,5 +237,28 @@ describe("searchChord", () => {
     expect(searchChord(key({ metaKey: false }), false, false)).toBe("none");
     expect(searchChord(key({ code: "KeyG" }), false, false)).toBe("none");
     expect(searchChord(key({ repeat: true }), true, false)).toBe("none");
+  });
+});
+
+describe("saidRows", () => {
+  const hit = (instanceId: string) => ({ instanceId, who: "agent" as const, text: "redis", more: 0 });
+
+  it("lists main's sessions most recently selected first, not those listed above", () => {
+    const rows = saidRows([hit("s1"), hit("s2"), hit("s7"), hit("gone")], items(), new Set(["s7"]));
+    expect(rows.map((r) => r.item.id)).toEqual(["s2", "s1"]);
+    expect(rows[0].hit.instanceId).toBe("s2");
+  });
+});
+
+describe("saidBy and readingLabel", () => {
+  it("names who said it", () => {
+    expect(saidBy("you", "claude")).toBe("You");
+    expect(saidBy("agent", "claude")).toBe("Claude");
+    expect(saidBy("agent", "opencode")).toBe("OpenCode");
+  });
+
+  it("counts the sessions still being read", () => {
+    expect(readingLabel(1)).toBe("Reading 1 session…");
+    expect(readingLabel(12)).toBe("Reading 12 sessions…");
   });
 });

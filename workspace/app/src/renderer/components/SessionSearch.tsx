@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
 import {
+  SAID_MIN_CHARS,
   SHOWN_LABEL,
   emptyList,
+  readingLabel,
+  saidBy,
+  saidRows,
   highlightRanges,
   matchSessions,
   searchItems,
@@ -13,7 +17,7 @@ import {
   type SessionMatch,
 } from "./searchMatch";
 import type { ProjectColors } from "../../shared/projectColors";
-import type { Instance } from "../../shared/types";
+import type { Instance, SaidAnswer, SaidHit } from "../../shared/types";
 
 // The search box (docs/specs/session-search/prd.md; the mock
 // .omt/probes/session-search/session-search.html): one place to get to any session
@@ -30,7 +34,8 @@ interface SessionSearchProps {
   selectedId: string | null;
   // Each project's colours by its folder, as the sidebar draws them.
   colorOf: ReadonlyMap<string, ProjectColors>;
-  onPick: (id: string) => void;
+  // `said`: the message a "Said in a session" row matched.
+  onPick: (id: string, said?: SaidHit) => void;
   onClose: () => void;
 }
 
@@ -39,13 +44,19 @@ interface Row {
   key: string;
   item: SearchItem;
   match?: SessionMatch;
+  said?: SaidHit;
   onScreen?: boolean;
 }
 
 interface Section {
   title: string;
   rows: Row[];
+  // A line under the title: "Reading N sessions…".
+  note?: string;
 }
+
+// How soon the box asks again while main is still reading sessions.
+const READING_RETRY_MS = 500;
 
 function formatUnread(count: number): string {
   return count > 99 ? "99+" : String(count);
@@ -82,9 +93,44 @@ export function SessionSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
+  // What main found said in the sessions, for the words it was asked about.
+  const [said, setSaid] = useState<{ words: string; answer: SaidAnswer } | null>(null);
+
   const byId = useMemo(() => new Map(instances.map((i) => [i.id, i])), [instances]);
-  const items = useMemo(() => searchItems(instances, unreadCounts), [instances, unreadCounts]);
+  const firstMessages = useMemo(
+    () => new Map(Object.entries(said?.answer.firstMessages ?? {})),
+    [said]
+  );
+  const items = useMemo(
+    () => searchItems(instances, unreadCounts, firstMessages),
+    [instances, unreadCounts, firstMessages]
+  );
   const words = useMemo(() => searchWords(settled), [settled]);
+  const askSaid = words.join("").length >= SAID_MIN_CHARS;
+  const wordsKey = askSaid ? words.join(" ") : "";
+
+  // Ask main on opening (for the first messages, and to read what is new) and on each
+  // new set of words; again shortly while it is still reading. An answer to words no
+  // longer typed is dropped.
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => {
+      void window.electronAPI
+        .searchSaid(wordsKey ? wordsKey.split(" ") : [])
+        .then((answer) => {
+          if (!live) return;
+          setSaid({ words: wordsKey, answer });
+          if (answer.reading > 0) timer = setTimeout(ask, READING_RETRY_MS);
+        })
+        .catch(() => {});
+    };
+    ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [wordsKey]);
 
   const sections = useMemo((): Section[] => {
     if (words.length === 0) {
@@ -100,10 +146,26 @@ export function SessionSearch({
       return out;
     }
     const found = matchSessions(words, items);
-    return found.length === 0
-      ? []
-      : [{ title: "Sessions", rows: found.map((m) => ({ key: m.item.id, item: m.item, match: m })) }];
-  }, [words, items, selectedId]);
+    const out: Section[] = [];
+    if (found.length > 0) {
+      out.push({ title: "Sessions", rows: found.map((m) => ({ key: m.item.id, item: m.item, match: m })) });
+    }
+    if (askSaid) {
+      // Only an answer to these words; one to the last words waits for its own.
+      const answer = said?.words === wordsKey ? said.answer : null;
+      const listed = new Set(found.map((m) => m.item.id));
+      const rowsSaid = answer ? saidRows(answer.hits, items, listed) : [];
+      const reading = answer ? answer.reading : 0;
+      if (rowsSaid.length > 0 || reading > 0) {
+        out.push({
+          title: "Said in a session",
+          note: reading > 0 ? readingLabel(reading) : undefined,
+          rows: rowsSaid.map(({ item, hit }) => ({ key: `said:${item.id}`, item, said: hit })),
+        });
+      }
+    }
+    return out;
+  }, [words, items, selectedId, askSaid, said, wordsKey]);
 
   const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const activeIndex = Math.min(active, Math.max(0, rows.length - 1));
@@ -120,7 +182,7 @@ export function SessionSearch({
   }, [activeIndex, rows]);
 
   const pick = (row: Row | undefined) => {
-    if (row) onPick(row.item.id);
+    if (row) onPick(row.item.id, row.said);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -156,7 +218,11 @@ export function SessionSearch({
     const { item, match } = row;
     const colors = colorOf.get(item.projectCwd);
     const look = inst?.status === "running" ? colors?.live : colors?.dead;
-    const second = match?.shown ? `${SHOWN_LABEL[match.shown]}: ${snippet(shownText(match), words)}` : null;
+    const second = row.said
+      ? null
+      : match?.shown
+        ? `${SHOWN_LABEL[match.shown]}: ${snippet(shownText(match), words)}`
+        : null;
     const unread = item.unread;
     return (
       <div
@@ -203,8 +269,17 @@ export function SessionSearch({
               <Marked text={second} words={words} />
             </div>
           )}
+          {row.said && inst && (
+            <div className="search-said">
+              <span className="search-who">{saidBy(row.said.who, inst.backend)}:</span>{" "}
+              <Marked text={snippet(row.said.text, words)} words={words} />
+            </div>
+          )}
         </div>
         <div className="search-tail">
+          {row.said && row.said.more > 0 && (
+            <span className="search-state">+{row.said.more} more</span>
+          )}
           {row.onScreen ? (
             <span className="search-state">on screen</span>
           ) : inst?.status === "stopped" ? (
@@ -242,12 +317,13 @@ export function SessionSearch({
           onKeyDown={onKeyDown}
         />
         <div className="search-results" id="search-results" role="listbox" ref={resultsRef}>
-          {rows.length === 0 ? (
+          {sections.length === 0 ? (
             <div className="search-empty">{NO_MATCH}</div>
           ) : (
             sections.map((s) => (
               <div key={s.title} className="search-section">
                 <div className="search-head">{s.title}</div>
+                {s.note && <div className="search-note">{s.note}</div>}
                 {s.rows.map(renderRow)}
               </div>
             ))
