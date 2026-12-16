@@ -6,12 +6,12 @@ import { RenameSessionDialog } from "./RenameSessionDialog";
 import { DuplicateDialog } from "./DuplicateDialog";
 import type { DuplicateChoice } from "./duplicateOptions";
 import { vsCodeErrorMessage } from "./QuickActionsSection";
-import { contextFillHue, formatContextPercent, formatTokens } from "./formatTokens";
+import { contextFillHue, formatContextPercent, formatTokens } from "../../shared/formatTokens";
 import { dropIntent, inPreviewOrder, slotMove } from "./contactOrder";
 import { hotkeyTargets, listenForContactHotkeys, nextUnread } from "./contactHotkeys";
 import { clip, firstLine, formatNoteTime, nextNoted, notesLabel } from "./sessionNotes";
 import { swallowHeldKeyRepeats } from "./dropFlow";
-import { headerColors, type ProjectColors } from "./projectColors";
+import { headerColors, type ProjectColors } from "../../shared/projectColors";
 import {
   foldAllOthers,
   headerTitle,

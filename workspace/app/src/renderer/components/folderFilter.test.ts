@@ -4,9 +4,9 @@ import {
   ageText,
   filterFolders,
   readQuery,
-  sharedPrefixLengths,
   type FolderLike,
 } from "./folderFilter";
+import { sharedPrefixLengths } from "../../shared/projectGroups";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 2, 9, 0);

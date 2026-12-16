@@ -5,13 +5,13 @@
 
 import {
   projectName,
+  sharedPrefixLengths,
   type FoldState,
   type GroupInput,
   type ProjectGroup,
 } from "../../shared/projectGroups";
 import type { BackendAvailability, BackendName } from "../../shared/types";
 import { backendLabel, unavailableReason } from "./duplicateOptions";
-import { sharedPrefixLengths } from "./folderFilter";
 import { firstLine } from "./sessionNotes";
 
 /** What a row's name reads, and whether it is a stand-in, drawn in grey italics. */

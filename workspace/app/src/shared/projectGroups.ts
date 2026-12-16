@@ -118,6 +118,46 @@ export interface GroupedList<T extends GroupInput> {
   listOrder: string[];
 }
 
+// How many names of a folder must share a prefix before it greys. Fewer, and the
+// prefix is part of what tells them apart.
+export const SHARED_PREFIX_MIN = 5;
+
+/**
+ * The grey prefix length for each name, computed over one folder's names: the
+ * longest prefix ending in "-" that `min` or more of the names start with (by default
+ * SHARED_PREFIX_MIN), and that is shorter than the name, so a name never greys whole.
+ */
+export function sharedPrefixLengths(
+  names: readonly string[],
+  min = SHARED_PREFIX_MIN
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  // Each name's prefixes, shortest first, kept for the second pass.
+  const prefixesOf = names.map((name) => {
+    const prefixes: string[] = [];
+    for (let end = name.indexOf("-") + 1; end > 0; end = name.indexOf("-", end) + 1) {
+      const prefix = name.slice(0, end);
+      counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+      prefixes.push(prefix);
+    }
+    return prefixes;
+  });
+  const lengths = new Map<string, number>();
+  names.forEach((name, i) => {
+    let length = 0;
+    const prefixes = prefixesOf[i];
+    for (let j = prefixes.length - 1; j >= 0; j--) {
+      const prefix = prefixes[j];
+      if (prefix.length < name.length && (counts.get(prefix) ?? 0) >= min) {
+        length = prefix.length;
+        break;
+      }
+    }
+    lengths.set(name, length);
+  });
+  return lengths;
+}
+
 /** A folder's last part: "/x/shop" and "/x/shop/" both give "shop". */
 /** The project a contact is in: its repository's main folder for a worktree, else its
  *  own folder. What callers of the `cwdOf` functions below pass as the project. */

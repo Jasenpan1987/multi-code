@@ -6,6 +6,8 @@
 // Called on every key over up to a few hundred names, so each call is a few plain
 // passes over the names and nothing is kept between calls.
 
+import { sharedPrefixLengths } from "../../shared/projectGroups";
+
 export interface FolderLike {
   name: string;
   // When it last changed, ms since epoch.
@@ -25,10 +27,6 @@ export interface FilterResult<T extends FolderLike> {
   // True when no name contains the text and these are "letters in this order" matches.
   lettersInOrder: boolean;
 }
-
-// How many names of a folder must share a prefix before it greys. Fewer, and the
-// prefix is part of what tells them apart.
-export const SHARED_PREFIX_MIN = 5;
 
 // "Letters in this order" matches loosely, so past this many the rest are noise.
 export const LETTERS_IN_ORDER_MAX = 30;
@@ -60,42 +58,6 @@ function lowerEach(text: string): string {
     out += lower.length === ch.length ? lower : ch;
   }
   return out;
-}
-
-/**
- * The grey prefix length for each name, computed over one folder's names: the
- * longest prefix ending in "-" that `min` or more of the names start with (by default
- * SHARED_PREFIX_MIN), and that is shorter than the name, so a name never greys whole.
- */
-export function sharedPrefixLengths(
-  names: readonly string[],
-  min = SHARED_PREFIX_MIN
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  // Each name's prefixes, shortest first, kept for the second pass.
-  const prefixesOf = names.map((name) => {
-    const prefixes: string[] = [];
-    for (let end = name.indexOf("-") + 1; end > 0; end = name.indexOf("-", end) + 1) {
-      const prefix = name.slice(0, end);
-      counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
-      prefixes.push(prefix);
-    }
-    return prefixes;
-  });
-  const lengths = new Map<string, number>();
-  names.forEach((name, i) => {
-    let length = 0;
-    const prefixes = prefixesOf[i];
-    for (let j = prefixes.length - 1; j >= 0; j--) {
-      const prefix = prefixes[j];
-      if (prefix.length < name.length && (counts.get(prefix) ?? 0) >= min) {
-        length = prefix.length;
-        break;
-      }
-    }
-    lengths.set(name, length);
-  });
-  return lengths;
 }
 
 // 0 when the part after the grey prefix starts here, 1 at the start of a word, 2
